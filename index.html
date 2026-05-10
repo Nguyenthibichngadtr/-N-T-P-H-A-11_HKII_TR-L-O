@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ôn Tập Hóa Học 11 - Online</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        let firebaseConfig;
+        let appId = 'default-app-id';
+
+        if (typeof __firebase_config !== 'undefined') {
+            firebaseConfig = JSON.parse(__firebase_config);
+            appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        } else {
+            console.warn("Chế độ Offline: Chưa có cấu hình Firebase.");
+            firebaseConfig = { apiKey: "AIzaSyD-dummy", authDomain: "dummy.firebaseapp.com", projectId: "dummy", storageBucket: "dummy.appspot.com", messagingSenderId: "000000000000", appId: "1:000000000000:web:0000000000000000000000" }; 
+        }
+
+        let db, auth, user;
+        let isOnline = false;
+
+        const updateStatusIndicator = (online) => {
+            const el = document.getElementById('connection-status');
+            const txt = document.getElementById('connection-text');
+            if(el && txt) {
+                if(online) {
+                    el.classList.remove('bg-red-500');
+                    el.classList.add('bg-green-500');
+                    txt.innerText = "Hệ thống: Online";
+                } else {
+                    el.classList.remove('bg-green-500');
+                    el.classList.add('bg-red-500');
+                    txt.innerText = "Hệ thống: Offline (Lưu cục bộ)";
+                }
+            }
+        }
+
+        const initApp = async () => {
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    try {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } catch (e) {
+                        console.warn("Token hết hạn, thử ẩn danh...");
+                        await signInAnonymously(auth);
+                    }
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (u) => { 
+                    if (u) {
+                        user = u; 
+                        isOnline = true;
+                        updateStatusIndicator(true);
+                    }
+                });
+            } catch (e) {
+                console.error("Lỗi kết nối Firebase:", e);
+                isOnline = false;
+                updateStatusIndicator(false);
+            }
+        };
+
+        initApp();
+
+        window.saveScore = async (studentStt, studentName, studentClass, score, correctCount) => {
+            const data = { stt: studentStt, name: studentName, class: studentClass, score: score, correct: correctCount, timestamp: new Date().toISOString() };
+            try {
+                const localHistory = JSON.parse(localStorage.getItem('chem_scores_11') || '[]');
+                localHistory.push(data);
+                localStorage.setItem('chem_scores_11', JSON.stringify(localHistory));
+            } catch(e) { console.error("Lỗi lưu local", e); }
+
+            if (isOnline && user && db) {
+                try {
+                    const scoreRef = collection(db, 'artifacts', appId, 'public', 'data', 'scores_11_v1'); 
+                    await addDoc(scoreRef, { ...data, timestamp: serverTimestamp(), uid: user.uid });
+                    return { success: true, mode: 'online' };
+                } catch (e) { return { success: true, mode: 'offline' }; }
+            } else { return { success: true, mode: 'offline' }; }
+        };
+
+        window.listenToScores = (callback) => {
+            if (isOnline && db) {
+                const scoreRef = collection(db, 'artifacts', appId, 'public', 'data', 'scores_11_v1');
+                const q = query(scoreRef);
+                return onSnapshot(q, (snapshot) => {
+                    const scores = [];
+                    snapshot.forEach((doc) => scores.push({ id: doc.id, source: 'online', ...doc.data() }));
+                    processScores(scores, callback);
+                });
+            } else {
+                const localData = JSON.parse(localStorage.getItem('chem_scores_11') || '[]');
+                processScores(localData, callback);
+            }
+        };
+
+        function processScores(scores, callback) {
+            scores.sort((a, b) => {
+                if (a.class === b.class) return (parseInt(a.stt)||999) - (parseInt(b.stt)||999);
+                return a.class.localeCompare(b.class);
+            });
+            callback(scores);
+        }
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;900&display=swap');
+        body { font-family: 'Be Vietnam Pro', sans-serif; background: #000000; color: white; min-height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 20px; }
+        .glass-panel { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.1); box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+        .option-btn { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+        .option-btn:hover:not(:disabled) { transform: translateY(-2px); background: rgba(255,255,255,0.1); border-color: #6366f1; }
+        .option-btn.correct { background: #22c55e !important; border-color: #15803d !important; color: white; box-shadow: 0 0 15px #22c55e; z-index: 10; }
+        .option-btn.wrong { background: #ef4444 !important; border-color: #b91c1c !important; color: white; opacity: 0.6; }
+        .game-container { width: 100%; max-width: 177.78vh; aspect-ratio: 16/9; max-height: 100vh; position: relative; display: flex; flex-direction: column; }
+        input { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: white; transition: all 0.3s; }
+        input:focus { outline: none; border-color: #6366f1; background: rgba(255, 255, 255, 0.15); }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); }
+        .custom-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+        sup { font-size: 0.7em; vertical-align: super; } sub { font-size: 0.7em; vertical-align: sub; }
+        .assistant-avatar { width: 80px; height: 80px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #a855f7); display: flex; align-items: center; justify-content: center; font-size: 2rem; color: white; box-shadow: 0 10px 25px rgba(99, 102, 241, 0.5); border: 3px solid rgba(255, 255, 255, 0.2); animation: float 3s ease-in-out infinite; }
+        .speech-bubble { background: rgba(30, 41, 59, 0.95); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 20px; padding: 1.5rem; position: relative; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); max-width: 80%; }
+        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-10px); } 100% { transform: translateY(0px); } }
+        @keyframes slideInUp { from { transform: translateY(100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .animate-slide-in-up { animation: slideInUp 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        @media (max-width: 768px) { body { padding: 0; } .game-container { aspect-ratio: auto; height: 100vh; border-radius: 0; } }
+    </style>
+</head>
+<body>
+
+    <div class="game-container glass-panel rounded-3xl overflow-hidden p-4 md:p-8 shadow-2xl">
+        <div class="absolute top-4 left-4 flex items-center gap-2 z-50">
+            <div id="connection-status" class="w-3 h-3 rounded-full bg-red-500 shadow-lg animate-pulse"></div>
+            <span id="connection-text" class="text-[10px] text-slate-400 font-mono">Đang kết nối...</span>
+        </div>
+
+        <!-- LOGIN SCREEN -->
+        <div id="login-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-900/95 text-center p-4">
+            <button onclick="openPasswordModal()" class="absolute top-4 right-4 bg-slate-700/50 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-lg font-bold text-sm flex items-center transition"><i class="fas fa-user-shield mr-2"></i> Giáo viên</button>
+            <div class="mb-4 animate-bounce"><i class="fas fa-atom text-6xl md:text-8xl text-indigo-400"></i></div>
+            <h1 class="text-3xl md:text-5xl font-black mb-2 text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-cyan-400">TỔNG ÔN TRẮC NGHIỆM</h1>
+            <p class="text-slate-400 mb-6">Hóa Học 11 - <span id="total-q-home">...</span> Câu hỏi</p>
+            <div class="bg-slate-800/50 p-6 rounded-2xl border border-slate-700 w-full max-w-md shadow-xl backdrop-blur-md">
+                <div class="space-y-4 text-left">
+                    <div class="grid grid-cols-4 gap-3">
+                        <div class="col-span-1"><label class="text-xs text-slate-400 font-bold ml-1 uppercase">STT</label><input type="number" id="input-stt" class="w-full px-3 py-3 rounded-xl mt-1 text-lg font-semibold text-center" placeholder="#"></div>
+                        <div class="col-span-3"><label class="text-xs text-slate-400 font-bold ml-1 uppercase">Lớp</label><input type="text" id="input-class" class="w-full px-4 py-3 rounded-xl mt-1 text-lg font-semibold" value="11"></div>
+                    </div>
+                    <div><label class="text-xs text-slate-400 font-bold ml-1 uppercase">Họ và Tên</label><input type="text" id="input-name" class="w-full px-4 py-3 rounded-xl mt-1 text-lg font-semibold" placeholder="Nhập họ tên..."></div>
+                    <button onclick="checkLogin()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xl transition shadow-[0_0_15px_rgba(79,70,229,0.4)] mt-4 flex items-center justify-center animate-pulse">BẮT ĐẦU <i class="fas fa-play ml-2"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- PASSWORD MODAL -->
+        <div id="password-modal" class="hidden absolute inset-0 z-[60] flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+            <div class="bg-slate-800 p-6 rounded-2xl border border-slate-600 w-full max-w-sm shadow-2xl animate-fade-in">
+                <h3 class="text-xl font-bold text-white mb-2 text-center">Đăng Nhập Quản Lý</h3>
+                <p class="text-slate-400 text-sm text-center mb-6">Mật khẩu mặc định: 123456</p>
+                <input type="password" id="teacher-pwd" class="w-full px-4 py-3 rounded-xl mb-4 text-lg font-semibold text-center tracking-widest" placeholder="******">
+                <div id="pwd-error" class="text-red-400 text-sm mb-4 hidden text-center font-bold">Mật khẩu không đúng!</div>
+                <div class="flex space-x-3">
+                    <button onclick="closePasswordModal()" class="flex-1 py-3 bg-slate-700 hover:bg-slate-600 text-white rounded-xl font-bold">Hủy</button>
+                    <button onclick="verifyTeacherPassword()" class="flex-1 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold">Xác nhận</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- TEACHER SCREEN -->
+        <div id="teacher-screen" class="hidden absolute inset-0 z-50 flex flex-col bg-slate-900 text-white p-4 md:p-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 border-b border-slate-700 pb-4 gap-4">
+                <h2 class="text-xl md:text-3xl font-bold text-yellow-400"><i class="fas fa-database mr-2"></i>Bảng Điểm Hóa 11</h2>
+                <div class="flex gap-2 w-full md:w-auto">
+                    <button onclick="exportToCSV()" class="flex-1 px-4 py-3 bg-green-600 rounded-lg hover:bg-green-500 font-bold text-sm flex items-center justify-center"><i class="fas fa-download mr-2"></i> Xuất Excel</button>
+                    <button onclick="logoutTeacher()" class="px-4 py-3 bg-slate-700 rounded-lg hover:bg-slate-600 font-bold text-sm">Thoát</button>
+                </div>
+            </div>
+            <div class="flex-grow overflow-hidden bg-slate-800 rounded-xl border border-slate-700 flex flex-col">
+                <div class="grid grid-cols-12 gap-2 bg-slate-700 p-3 font-bold text-slate-300 text-[10px] md:text-sm uppercase tracking-wider sticky top-0 z-10">
+                    <div class="col-span-2 md:col-span-1 text-center text-yellow-300">STT</div>
+                    <div class="col-span-5 md:col-span-4">Họ Tên</div>
+                    <div class="col-span-2 text-center">Lớp</div>
+                    <div class="col-span-3 md:col-span-2 text-center">Điểm</div>
+                    <div class="hidden md:block col-span-3 text-right">Thời gian</div>
+                </div>
+                <div id="score-list" class="flex-grow overflow-y-auto custom-scroll p-2 space-y-1"></div>
+            </div>
+        </div>
+
+        <!-- GAME SCREEN -->
+        <div id="game-screen" class="hidden flex-col h-full relative">
+            <div class="flex justify-between items-center mb-2 md:mb-4 shrink-0 h-[10%] md:h-[15%]">
+                <div class="flex items-center gap-3 w-2/3">
+                    <div class="w-12 h-12 md:w-16 md:h-16 rounded-xl bg-indigo-600 flex items-center justify-center font-black text-xl md:text-3xl shadow-lg border border-indigo-400 shrink-0"><span id="current-q">1</span><span class="text-xs md:text-lg opacity-60">/<span id="total-q">...</span></span></div>
+                    <div class="w-full">
+                        <div class="flex justify-between text-[10px] md:text-xs text-indigo-300 uppercase font-bold mb-1"><span id="player-info" class="text-white truncate max-w-[150px]">Player</span></div>
+                        <div class="w-full h-2 md:h-3 bg-slate-700 rounded-full overflow-hidden"><div id="progress-bar" class="h-full bg-cyan-400 w-0 transition-all duration-300"></div></div>
+                    </div>
+                </div>
+                <div class="bg-slate-800/80 px-4 py-2 rounded-lg border border-slate-700 text-right">
+                    <div class="text-[10px] md:text-sm text-slate-400 uppercase font-bold">Điểm</div>
+                    <div class="text-2xl md:text-4xl font-black text-yellow-400 leading-none" id="score">0</div>
+                </div>
+            </div>
+            <div class="flex-grow flex flex-col overflow-hidden h-[90%] md:h-[85%] gap-3 md:gap-4">
+                <div class="bg-white/10 p-4 md:p-8 rounded-3xl shadow-inner border border-white/5 shrink-0 h-[40%] flex items-center justify-center overflow-y-auto custom-scroll"><h2 id="question-text" class="w-full"></h2></div>
+                <div class="grid grid-cols-1 md:grid-cols-2 grid-rows-4 md:grid-rows-2 gap-3 md:gap-4 flex-grow overflow-hidden pb-1" id="options-container"></div>
+            </div>
+            
+            <!-- INLINE ASSISTANT PANEL -->
+            <div id="inline-assistant" class="hidden absolute bottom-2 left-2 right-2 md:bottom-4 md:left-4 md:right-4 z-[60] animate-slide-in-up shadow-[0_-10px_40px_rgba(0,0,0,0.5)] rounded-2xl bg-slate-800/95 border border-indigo-500/50 backdrop-blur-xl">
+                <div class="p-4 md:p-5 flex flex-col md:flex-row items-center gap-4 max-h-[50vh]">
+                    <div class="assistant-avatar w-12 h-12 md:w-16 md:h-16 shrink-0 text-xl md:text-2xl border-2 shadow-lg hidden md:flex"><i class="fas fa-user-astronaut"></i></div>
+                    <div class="flex-grow w-full text-left overflow-y-auto custom-scroll max-h-[30vh] pr-2">
+                        <h4 class="text-indigo-400 font-bold mb-1 text-sm md:text-base flex items-center gap-2 sticky top-0 bg-slate-800/95 pt-1 pb-2 z-10"><i class="fas fa-lightbulb text-yellow-400"></i> Trợ lí ảo Hóa học</h4>
+                        <p id="assistant-text" class="text-white text-sm md:text-base leading-relaxed"></p>
+                    </div>
+                    <button onclick="continueGame()" class="w-full md:w-auto shrink-0 py-3 px-8 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-base transition shadow-[0_0_15px_rgba(79,70,229,0.4)] flex items-center justify-center mt-2 md:mt-0">Tiếp tục <i class="fas fa-arrow-right ml-2"></i></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- END SCREEN -->
+        <div id="end-screen" class="hidden absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-900/95 text-center p-6">
+            <i class="fas fa-trophy text-6xl md:text-8xl text-yellow-400 mb-6 drop-shadow-lg animate-pulse"></i>
+            <h2 class="text-4xl md:text-5xl font-black text-white mb-6">HOÀN THÀNH</h2>
+            <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 w-full max-w-sm mb-8">
+                <div class="flex justify-between items-center border-b border-slate-700 pb-2 mb-2"><span class="text-slate-400">Học sinh</span><span id="final-name" class="text-white font-bold text-lg"></span></div>
+                <div class="flex justify-between items-center border-b border-slate-700 pb-2 mb-2"><span class="text-slate-400">Lớp (STT)</span><span><span id="final-class" class="font-bold text-cyan-400"></span> <span class="text-slate-500 text-sm">(<span id="final-stt"></span>)</span></span></div>
+                <div class="flex justify-between items-center pt-2"><span class="text-slate-400">Tổng điểm</span><span class="text-4xl font-black text-yellow-400" id="final-score">0</span></div>
+            </div>
+            <div class="text-base font-bold mb-8 h-8 flex items-center justify-center" id="save-status"><i class="fas fa-spinner fa-spin mr-2"></i>Đang lưu kết quả...</div>
+            <button onclick="location.reload()" class="w-full max-w-sm py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-lg shadow-lg"><i class="fas fa-home mr-2"></i> Về Màn Hình Chính</button>
+        </div>
+    </div>
+
+    <script>
+        let currentPlayer = { name: "", class: "", stt: "" };
+        let teacherScores = [];
+
+        const shuffleArray = (array) => {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex !== 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex); currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        };
+
+        const formatChem = (text) => {
+            if (!text) return "";
+            return text
+                .replace(/®|->/g, "→").replace(/¬|<-/g, "←")
+                .replace(/([CHON])(2n\+2|2n\+1|2n|n-2|n-6|n)(?=[A-Z]|\b|\s|$|\)|\.|,)/g, "$1<sub>$2</sub>")
+                .replace(/([A-Za-z\]\)])(\d+)(\+|-|–)(?=\s|$|\.|,|\))/g, (m, p1, p2, p3) => { return `${p1}<sup>${p2}${p3 === '–' ? '-' : p3}</sup>`; })
+                .replace(/([A-Za-z\]\)])(\+|-|–)(?=\s|$|\.|,|\))/g, (m, p1, p2) => { return `${p1}<sup>${p2 === '–' ? '-' : p2}</sup>`; })
+                .replace(/([A-Za-z\]\)])(\d+)(?=[A-Za-z+-]|\b|\s|$|\)|\]|,|\.)/g, "$1<sub>$2</sub>")
+                .replace(/(\d+)\s*(o|0)C/gi, "$1<sup>o</sup>C").replace(/\(to\)/g, "(t<sup>o</sup>)").replace(/\(to,/g, "(t<sup>o</sup>,")
+                .replace(/ t°/g, " t<sup>o</sup>").replace(/to,/g, "t<sup>o</sup>,");
+        };
+
+        // BỘ 179 CÂU HỎI VỚI LỜI GIẢI THÍCH CHI TIẾT TỪNG CÂU (CT GDPT 2018)
+        const originalQuestions = [
+            {q:"Ketone là hợp chất hữu cơ có nhóm >C=O liên kết với",options:["-CH=O.","1 gốc hydrocarbon.","nguyên tử H.","2 gốc hydrocarbon."],correct:3, explain:"Theo CT GDPT 2018, ketone có nhóm chức carbonyl (>C=O) liên kết trực tiếp với 2 gốc hydrocarbon (VD: CH3-CO-CH3). Nếu liên kết với H thì là aldehyde."},
+            {q:"Cho 4 alcohol: C2H5OH (1); C2H4(OH)2 (2); C3H5(OH)3 (3) và HOCH2CH2CH2OH (4). Số alcohol không hòa tan được Cu(OH)2 là",options:["2.","4.","3.","1."],correct:0, explain:"Để hòa tan Cu(OH)2 tạo phức xanh lam, alcohol phải có ít nhất 2 nhóm -OH kề nhau. C2H5OH (đơn chức) và HOCH2CH2CH2OH (2 nhóm OH cách xa nhau) không phản ứng -> Có 2 chất."},
+            {q:"Kết quả thí nghiệm: Chất X tạo kết tủa trắng với nước bromine; Y hòa tan Cu(OH)2 tạo dung dịch xanh lam. Phát biểu đúng là",options:["X là ethanol và Y là glycerol.","X là phenol và Y là ethanol.","X là glycerol và Y là ethanol.","X là phenol và Y là glycerol."],correct:3, explain:"Phenol (C6H5OH) có phản ứng thế tạo kết tủa trắng 2,4,6-tribromophenol với nước bromine. Glycerol là polyalcohol có 3 nhóm -OH kề nhau nên hòa tan được Cu(OH)2."},
+            {q:"Phương pháp nào sau đây dùng để sản xuất ethanol sinh học?",options:["Cho hỗn hợp khí ethylene và hơi nước đi qua tháp chứa H3PO4.","Thủy phân dẫn xuất C2H5Br trong môi trường kiềm.","Lên men tinh bột.","Cộng nước vào ethylene với xúc tác là H2SO4."],correct:2, explain:"Ethanol sinh học (Bioethanol) thân thiện môi trường được điều chế bằng cách lên men các nguyên liệu hữu cơ chứa tinh bột (ngô, sắn) hoặc cellulose (bã mía)."},
+            {q:"Formaldehyde không có ứng dụng nào dưới đây?",options:["Sản xuất acetic acid.","Sản xuất keo dán.","Sản xuất sơn.","Bảo quản mẫu sinh vật."],correct:0, explain:"Formaldehyde (HCHO) được dùng để sản xuất keo dán gỗ (nhựa phenol-formaldehyde), sơn và dung dịch formalin để ngâm tiêu bản. Nó không dùng để sản xuất acetic acid."},
+            {q:"Cho phản ứng tách nước của butan-2-ol. Sản phẩm chính theo quy tắc Zaitsev là",options:["but-1-yne.","but-2-ene.","but-1-ene.","but-2-yne."],correct:1, explain:"Quy tắc Zaitsev: Nhóm -OH ưu tiên tách cùng nguyên tử H ở nguyên tử Carbon bậc cao hơn (CH2 ở vị trí số 3) để tạo nối đôi ở giữa mạch (but-2-ene) làm sản phẩm chính."},
+            {q:"Các aldehyde, ketone có nhiệt độ sôi … các hydrocarbon có khối lượng phân tử tương đương do trong phân tử chứa nhóm carbonyl …. Cặp từ lần lượt điền vào 2 chỗ … là",options:["thấp hơn, không phân cực.","cao hơn, không phân cực.","cao hơn, phân cực.","thấp hơn, phân cực."],correct:2, explain:"Nhóm carbonyl (>C=O) phân cực mạnh về phía Oxygen. Sự phân cực này tạo ra tương tác lưỡng cực - lưỡng cực, làm aldehyde/ketone sôi ở nhiệt độ cao hơn hydrocarbon không phân cực."},
+            {q:"Sản phẩm thu được khi cho CH3COOH tác dụng với NaOH là",options:["HCOONa, H2.","HCOONa, H2O.","CH3COONa, H2O.","CH3COONa, H2."],correct:2, explain:"Phản ứng trung hòa giữa acid yếu (acetic acid) và base mạnh (NaOH) tạo ra muối sodium acetate (CH3COONa) và phân tử nước (H2O)."},
+            {q:"Phản ứng tạo iodoform trong môi trường kiềm chứng tỏ hợp chất hữu cơ chứa nhóm nào sau đây?",options:["–CO–NH2.","–CO–CH3.","CH3–O–.","–CH3."],correct:1, explain:"Phản ứng Iodoform (tạo kết tủa vàng CHI3) là phản ứng đặc trưng để nhận biết cấu trúc methyl ketone (chứa nhóm CH3-CO-) hoặc methyl carbinol."},
+            {q:"Vị chua của giấm là do chứa",options:["oxalic acid.","citric acid.","salicylic acid.","acetic acid."],correct:3, explain:"Giấm ăn dùng trong thực phẩm thực chất là dung dịch acetic acid (CH3COOH) có nồng độ loãng từ 2% đến 5%, tạo ra vị chua an toàn."},
+            {q:"Tên gọi theo danh pháp thay thế của dẫn xuất halogen có công thức cấu tạo CH3 – CHCl – CH3 là",options:["propyl chloride.","1-chloropropane.","2-chloropropane.","3-chloropropane."],correct:2, explain:"Danh pháp IUPAC: Mạch chính 3 Carbon là propane. Nhóm thế Cl nằm ở vị trí Carbon số 2. Ghép lại ta có tên: 2-chloropropane."},
+            {q:"Cho propanal phản ứng với thuốc thử Tollens thu được sản phẩm hữu cơ là",options:["CH3CH2COONH4.","CH3CH2CH2OH.","CH3CH2CHO.","CH3CH2COOH."],correct:0, explain:"Phản ứng tráng bạc oxi hóa nhóm aldehyde (-CHO) của propanal thành muối ammonium propionate (CH3CH2COONH4) dưới tác dụng của phức bạc amoniac."},
+            {q:"Thuốc thử Cu(OH)2 dùng để nhận biết alcohol nào sau đây?",options:["Alcohol bậc III.","Alcohol bậc II.","Alcohol đa chức có ít nhất hai nhóm OH liền kề.","Alcohol bậc I."],correct:2, explain:"Hiện tượng hòa tan kết tủa Cu(OH)2 tạo dung dịch xanh lam đậm là tính chất hóa học đặc trưng chỉ có ở các polyalcohol mang từ 2 nhóm -OH kề nhau trở lên."},
+            {q:"Alcohol bị oxi hoá bởi CuO, t° tạo thành ketone là",options:["CH3CH2OH.","CH3CH(OH)CH3.","CH3OH.","CH3CH2CH2OH."],correct:1, explain:"Khi đun nóng với CuO, alcohol bậc 1 bị oxi hóa thành aldehyde, trong khi alcohol bậc 2 (như CH3CH(OH)CH3) bị oxi hóa tạo thành ketone."},
+            {q:"Khẳng định nào sau đây không đúng khi nói về đặc điểm của phản ứng ester hóa?",options:["Phản ứng ester hóa luôn có hiệu suất < 100%","Phản ứng ester hóa là phản ứng thuận nghịch.","Phản ứng ester hóa là phản ứng một chiều.","Phản ứng ester hóa giữa acid và alcohol thường dùng xúc tác là H2SO4 đặc."],correct:2, explain:"Bản chất phản ứng ester hóa giữa carboxylic acid và alcohol luôn là phản ứng thuận nghịch (hai chiều). Do đó khẳng định 'phản ứng một chiều' là sai."},
+            {q:"Cho sơ đồ phản ứng: X + [Ag(NH3)2]OH -> CH2=CH−COONH4 + …. Chất X là",options:["CH2=CH−CHO.","CH3CH2CHO.","CH2=CH−CO−CH3.","CH2=CH−CH2OH."],correct:0, explain:"Sản phẩm tráng bạc là muối amoni CH2=CH-COONH4 (có liên kết đôi). Suy ra chất X ban đầu phải là aldehyde tương ứng giữ nguyên cấu trúc mạch: CH2=CH-CHO."},
+            {q:"Carboxylic acid là hợp chất hữu cơ trong phân tử có nhóm –COOH liên kết trực tiếp với nguyên tử",options:["nitrogen.","carbon hoặc hydrogen.","hydrogen.","carbon."],correct:1, explain:"Định nghĩa SGK: Carboxylic acid có nhóm chức carboxyl (-COOH) liên kết trực tiếp với nguyên tử carbon của gốc hydrocarbon hoặc nguyên tử hydrogen (HCOOH)."},
+            {q:"Chất nào sau đây phản ứng được với dung dịch acetic acid?",options:["NaCl.","Ag.","Zn.","Cu."],correct:2, explain:"Acetic acid có thể oxi hóa các kim loại đứng trước Hydrogen trong dãy hoạt động hóa học. Zn thỏa mãn điều kiện này, còn Ag và Cu đứng sau H nên không phản ứng."},
+            {q:"Alcohol no, đơn chức, mạch hở có công thức chung là",options:["CnH2nOH (n >= 2).","CnH2n+1OH (n >= 1).","CnH2nOH (n >= 1).","CnH2n+2O (n >= 2)."],correct:1, explain:"Gốc alkyl (no, hở) là CnH2n+1. Thay 1 nguyên tử H bằng 1 nhóm chức -OH, ta được công thức chuẩn của alcohol no, đơn, hở là CnH2n+1OH (với n ≥ 1)."},
+            {q:"Hai loại hợp chất chứa nhóm carbonyl trong phân tử là",options:["Alcohol, aldehyde.","Phenol, ketone.","Aldehyde, ketone.","Phenol, alcohol."],correct:2, explain:"Hợp chất carbonyl là những hợp chất có chứa nhóm >C=O. Hai phân lớp quan trọng nhất được học trong bài này là Aldehyde (R-CHO) và Ketone (R-CO-R')."},
+            {q:"Một số hợp chất phenol (BHA, BHT) được ứng dụng làm chất bảo quản. Vì đặc điểm của các hợp chất này là",options:["có hoạt tính sinh học.","chi phí thấp.","không gây ngộ độc nếu dùng dư liều lượng.","dễ bảo quản."],correct:0, explain:"Nhiều hợp chất loại phenol có tính chống oxi hóa (bắt gốc tự do) và kháng khuẩn - tức là có hoạt tính sinh học, nên được dùng làm chất bảo quản thực phẩm, mỹ phẩm."},
+            {q:"Cho mẩu sodium vào ống nghiệm đựng 3 mL chất lỏng X, thấy sodium tan dần và có khí thoát ra. Chất X là",options:["benzene.","pentane.","ethanol.","hexane."],correct:2, explain:"Sodium (Na) phản ứng thế nguyên tử H linh động trong nhóm -OH của ethanol để giải phóng khí hydrogen (H2). Các hydrocarbon không có phản ứng này."},
+            {q:"Cho phản ứng: CH3CH2Cl + KOH -> CH2 = CH2 + KCl + H2O (trong C2H5OH, to). Phản ứng trên thuộc loại",options:["Phản ứng cộng.","Phản ứng tách.","Phản ứng oxi hóa – khử.","Phản ứng thế."],correct:1, explain:"Khi đun nóng dẫn xuất halogen với base mạnh trong dung môi alcohol, sẽ xảy ra phản ứng tách phân tử HX (ở đây tách HCl) để tạo thành nối đôi alkene."},
+            {q:"Cho phản ứng sau: (CH3)2CHCOCH3 + 2[H] -> ?. Sản phẩm phản ứng là",options:["1,1-dimethylpropan-2-ol","3-metylbutan-2-ol.","3,3-dimethylpropan-2-ol","2-methylbutan-3-ol."],correct:1, explain:"Ketone (CH3)2CH-CO-CH3 khi bị khử (cộng H2) sẽ chuyển nhóm >C=O thành nhóm alcohol bậc hai >CH-OH, tạo ra sản phẩm (CH3)2CH-CH(OH)-CH3 (3-methylbutan-2-ol)."},
+            {q:"Dung dịch phenol (C6H5OH) không phản ứng được với chất nào sau đây?",options:["Na.","Br2.","NaOH.","NaCl."],correct:3, explain:"Phenol có tính acid yếu nên tác dụng với Na, NaOH. Vòng benzene của nó dễ phản ứng thế với Br2. Tuy nhiên, nó không thể phản ứng với muối NaCl."},
+            {q:"Chất X có trong thành phần của bia. Nếu lạm dụng, X là nguyên nhân gây tai nạn giao thông, bệnh tật... Chất X là",options:["glycerol.","ethylene glycol.","methanol.","ethanol."],correct:3, explain:"Thành phần gây say trong rượu bia là ethanol (C2H5OH). Nó ức chế hệ thần kinh trung ương, làm giảm phán đoán và phản xạ của người sử dụng."},
+            {q:"Trong các chất sau đây, chất nào có nhiệt độ sôi cao nhất?",options:["CH3CH3.","CH3COOH.","CH3CHO.","CH3CH2OH."],correct:1, explain:"Carboxylic acid (CH3COOH) tạo được liên kết hydrogen liên phân tử dạng kép (dimer) rất bền vững, do đó nhiệt độ sôi của nó cao hơn alcohol (CH3CH2OH) tương đương."},
+            {q:"Sản phẩm thu được khi cho CH3COOH tác dụng với Na là",options:["CH3CONa, H2O.","CH3COONa, H2.","HCOONa, H2O.","CH3CONa, H2."],correct:1, explain:"Tương tự các acid khác, acetic acid tác dụng với kim loại kiềm (Na) sinh ra muối sodium acetate (CH3COONa) và giải phóng khí Hydrogen (H2)."},
+            {q:"Trong phản ứng giữa propanal và HCN, nhóm phân tử nào được cộng vào nguyên tử carbon của nhóm carbonyl?",options:["Nguyên tử O.","nhóm CN–.","Nhóm OH–.","Nguyên tử H+."],correct:1, explain:"Phản ứng cộng nucleophile (AN): Tác nhân nucleophile là ion cyanide (CN-) mang điện âm sẽ tấn công vào nguyên tử Carbon đang mang điện dương một phần của nhóm >C=O."},
+            {q:"Alcohol là hợp chất hữu cơ mà phân tử",options:["có một nhóm -OH liên kết với nguyên tử carbon no.","có nhóm -OH liên kết với nguyên tử carbon no.","có nhóm -OH liên kết với gốc hydrocarbon no.","có một nhóm -OH liên kết với gốc hydrocarbon no."],correct:1, explain:"Khái niệm chuẩn (CT 2018): Alcohol là hợp chất hữu cơ có chứa nhóm hydroxy (-OH) liên kết trực tiếp với nguyên tử carbon no (carbon lai hóa sp3)."},
+            {q:"Phương pháp nào sau đây được dùng để sản xuất giấm ăn?",options:["Lên men ethylene.","Oxi hóa butane.","Tổng hợp methanol.","Lên men ethyl alcohol."],correct:3, explain:"Trong công nghiệp thực phẩm, giấm ăn được sản xuất bằng phương pháp sinh hóa: lên men giấm (oxi hóa) dung dịch ethyl alcohol loãng bằng oxygen nhờ men giấm."},
+            {q:"Chất, dung dịch tác dụng với phenol sinh ra khí là",options:["kim loại Na.","dung dịch Br2.","dung dịch KOH.","kim loại Ag."],correct:0, explain:"Phenol có nguyên tử H linh động trong nhóm -OH, do đó có thể tham gia phản ứng thế với kim loại kiềm (như Na) để giải phóng khí H2."},
+            {q:"Carboxylic acid có nhiệt độ sôi “….”so với hydrocarbon, alcohol có phân tử khối tương đương. Cụm từ là",options:["không đổi.","cao hơn.","thấp hơn.","đáp án khác."],correct:1, explain:"Khả năng tạo liên kết hydrogen kép (dimer) bền chặt giữa các phân tử acid khiến nhiệt độ sôi của carboxylic acid cao hơn hẳn alcohol và hydrocarbon tương đương."},
+            {q:"Khẳng định nào sau đây không đúng khi nói về đặc điểm của phản ứng ester hoá?",options:["Phản ứng ester hoá luôn có hiệu suất < 100%.","Phản ứng ester hoá là phản ứng một chiều.","Phản ứng ester hoá là phản ứng thuận nghịch.","Phản ứng ester hoá giữa acid và alcohol thường dùng xúc tác là H2SO4 đặc."],correct:1, explain:"Phản ứng ester hóa là quá trình thuận nghịch (xảy ra 2 chiều đồng thời), do đó không thể coi là phản ứng một chiều. Hiệu suất luôn nhỏ hơn 100%."},
+            {q:"Chất phản ứng với AgNO3 trong dung dịch NH3 đun nóng tạo ra Ag là",options:["glycerol.","acetic acid","ethyl alcohol","acetic aldehyde"],correct:3, explain:"Phản ứng tạo Ag (tráng gương) là đặc trưng của hợp chất chứa nhóm formyl (-CHO). Trong các đáp án, chỉ acetic aldehyde (CH3CHO) thỏa mãn."},
+            {q:"Sản phẩm chính theo quy tắc Zaitsev của phản ứng tách nước butan-2-ol là",options:["but-1-yne.","but-1-ene.","but-2-yne.","but-2-ene."],correct:3, explain:"Quy tắc Zaitsev: Nhóm -OH ở C số 2 ưu tiên tách cùng nguyên tử H ở nguyên tử C số 3 (bậc cao hơn C số 1) để tạo ra sản phẩm chính but-2-ene."},
+            {q:"Cho (1) C3H8; (2) C2H5OH; (3) CH3CHO. Thứ tự giảm dần nhiệt độ sôi là",options:["(3) > (2) > (1).","(1) > (2) > (3).","(2) > (3) > (1).","(2) > (1) > (3)."],correct:2, explain:"Ethanol (2) có liên kết hydrogen -> sôi cao nhất. Ethanal (3) có tương tác lưỡng cực -> trung bình. Propane (1) là hydrocarbon không phân cực -> sôi thấp nhất."},
+            {q:"Chất nào sau đây không phản ứng được với dung dịch acetic acid?",options:["CaCO3.","Zn.","Cu.","NaOH."],correct:2, explain:"Dù là acid, CH3COOH chỉ có thể oxi hóa các kim loại đứng trước Hydrogen trong dãy điện hóa. Cu đứng sau H nên không bị hòa tan."},
+            {q:"Sản phẩm tạo thành kết tủa khi cho phenol tác dụng với chất nào sau đây?",options:["Quỳ tím.","Dung dịch KOH.","Dung dịch bromine.","Phenolphtalein."],correct:2, explain:"Vòng benzene của phenol cực kì dễ tham gia phản ứng thế. Tác dụng với dung dịch nước bromine tạo ngay kết tủa trắng 2,4,6-tribromophenol."},
+            {q:"Dung dịch chất nào sau đây làm quỳ tím chuyển thành màu đỏ?",options:["CH3COOH.","C3H5(OH)3.","C2H5OH.","CH3CHO."],correct:0, explain:"Acetic acid (CH3COOH) là một acid (phân li ra H+), do đó làm quỳ tím hóa đỏ. Alcohol và aldehyde không phân li H+ nên có môi trường trung tính."},
+            {q:"Vì sao rượu bia là nguyên nhân hàng đầu gây ra tai nạn giao thông?",options:["Ethanol tác động đến hệ thần kinh não bộ, làm phản ứng cơ thể chậm đi.","Glycerol gây tổn thương não bộ.","Ethanol chống lại vi khuẩn và virus.","Methanol chuyển hóa thành acid độc hại."],correct:0, explain:"Ethanol có tính chất ức chế hệ thần kinh trung ương. Người say rượu bị giảm khả năng tập trung, phán đoán sai lệch và phản xạ rất chậm chạp."},
+            {q:"Trong công nghiệp quy trình cumen dùng để điều chế phenol và chất nào sau đây?",options:["Propan-2-one.","Ethanal.","Propanal.","Methanal."],correct:0, explain:"Phương pháp hiện đại sản xuất phenol là oxi hóa cumene. Quá trình này đem lại lợi ích kép khi thu được đồng thời cả Phenol và Acetone (propan-2-one)."},
+            {q:"Trong số các hợp chất sau, chất nào dùng để ngâm xác động vật?",options:["Dung dịch CH3CHO.","Dung dịch CH3OH.","Dung dịch HCHO.","Dung dịch CH3COOH."],correct:2, explain:"Dung dịch bão hòa (37-40%) của Formaldehyde (HCHO) được gọi là formalin. Nó có khả năng diệt khuẩn và làm đông tụ protein nên dùng để bảo quản mẫu vật."},
+            {q:"Trong công nghiệp, phenol được điều chế chủ yếu từ chất nào sau đây?",options:["Chlorobenzene.","Than đá.","Benzene.","Cumene."],correct:3, explain:"Khoảng 90% sản lượng phenol trên thế giới hiện nay được sản xuất theo quy trình Cumene (đi từ nguyên liệu ban đầu là cumene - isopropylbenzene)."},
+            {q:"Phenol là hợp chất hữu có có tính",options:["Base mạnh.","Acid yếu.","Base yếu.","Acid mạnh."],correct:1, explain:"Sự hút electron của vòng benzene làm liên kết O-H của phenol phân cực mạnh, giải phóng được H+ trong dung dịch. Tuy nhiên nó là một acid rất yếu (yếu hơn H2CO3)."},
+            {q:"Chất nào sau đây tan vô hạn trong nước?",options:["phenol.","ethane.","ethyl alcohol","ethene."],correct:2, explain:"Ethyl alcohol (ethanol) tạo được liên kết hydrogen bền vững với nước, cộng với gốc hydrocarbon nhỏ ít kị nước, giúp nó hòa tan hoàn toàn theo mọi tỉ lệ."},
+            {q:"Cho 1 mẩu K vào ethanol quan sát được hiện tượng là",options:["mẩu K tan dần và có khí màu nâu thoát ra.","không có hiện tượng gì.","mẩu K tan dần và có khí không màu thoát ra.","mẩu K tan dần tạo dung dịch màu xanh lam."],correct:2, explain:"Potassium phản ứng mãnh liệt với ethanol, thế chỗ H linh động trong nhóm -OH, tạo ra Potassium ethoxide và sủi bọt khí Hydrogen (H2) không màu."},
+            {q:"Khi tăng số nguyên tử carbon trong gốc hydrocarbon thì độ tan của các carboxylic acid",options:["không đổi.","vừa tăng vừa giảm.","tăng.","giảm."],correct:3, explain:"Gốc hydrocarbon (mạch C) là phần 'kị nước'. Khi số C tăng, phần kị nước lớn lên lấn át hiệu ứng tạo liên kết hydrogen của nhóm chức, làm độ tan giảm đi nhanh chóng."},
+            {q:"Cho phenol tác dụng với dung dịch NaOH thu được sản phẩm là",options:["C6H5Na và H2O.","C6H5COONa và H2.","C6H5ONa và H2.","C6H5ONa và H2O."],correct:3, explain:"Phản ứng trung hòa thể hiện tính acid của phenol: C6H5OH + NaOH -> C6H5ONa (Sodium phenoxide) + H2O."},
+            {q:"Phản ứng nào sau đây thể hiện tính oxi hóa của propanal?",options:["C2H5CHO + 2[Ag(NH3)2]OH -> C2H5COONH4...","C2H5CHO + 2[H] -> CH3CH2CH2OH","C2H5CHO + Br2 + H2O -> C2H5COOH + 2HBr","C2H5CHO + 2Cu(OH)2 + NaOH -> C2H5COONa..."],correct:1, explain:"Chất oxi hóa là chất nhận e (số OXH giảm). Trong phản ứng cộng H2, propanal nhận H, số OXH của C (nhóm CHO) giảm, thể hiện tính oxi hóa. Các phản ứng còn lại nó là chất khử."},
+            {q:"Chất X là sản phẩm hữu cơ thu được khi cho propanone tác dụng với I2/NaOH, X là",options:["CH3COONa.","CH3CH2CH2OH.","CH3CH(OH)CH3.","HCOONa."],correct:0, explain:"Phản ứng Iodoform của propanone (CH3-CO-CH3): tách ra 1 cụm CH3 tạo kết tủa CHI3, phần còn lại CH3-CO chuyển thành muối Sodium acetate (CH3COONa)."},
+            {q:"Số đồng phân cấu tạo có cùng công thức phân tử C3H7Cl là",options:["4","2","1","3"],correct:1, explain:"Mạch 3 Carbon (propane) có 2 vị trí gắn Cl khác nhau: gắn ở C bậc 1 (1-chloropropane) và gắn ở C bậc 2 ở giữa (2-chloropropane). Vậy có 2 đồng phân."},
+            {q:"Số đồng phân cấu tạo có cùng công thức phân tử C4H9Cl là",options:["4","5","3","2"],correct:0, explain:"Gốc alkyl C4H9- có 4 đồng phân mạch carbon (butyl, isobutyl, sec-butyl, tert-butyl). Gắn Cl vào ta được đúng 4 đồng phân dẫn xuất halogen."},
+            {q:"Xăng E5 RON 92 chứa hàm lượng ethanol là bao nhiêu?",options:["92%.","5%.","10%.","9%."],correct:1, explain:"Ký hiệu 'E5' có nghĩa là loại xăng này được pha chế với 5% thể tích là ethanol sinh học và 95% thể tích là xăng khoáng."},
+            {q:"Cho phản ứng: HCHO + HCN → A. A là chất nào sau đây?",options:["HO-CH2-CN.","CH3-CN.","HCOONa.","CH3OH."],correct:0, explain:"Phản ứng cộng nucleophile: HCN phân tách, gốc -CN gắn vào C, H gắn vào O của liên kết đôi C=O. Sản phẩm là HO-CH2-CN (cyanohydrin)."},
+            {q:"Dẫn xuất halogen được tạo thành khi",options:["Thay thế nguyên tử carbon bằng halogen","Thay thế nguyên tử hydrogen trong hydrocarbon bằng halogen","Thay thế nguyên tử sulfur bằng halogen","Thay thế nguyên tử oxygen bằng halogen"],correct:1, explain:"Định nghĩa: Dẫn xuất halogen là hợp chất thu được khi ta thay thế một hoặc nhiều nguyên tử Hydrogen trong phân tử hydrocarbon bằng các nguyên tử halogen (F, Cl, Br, I)."},
+            {q:"Aldehyde bị khử bởi NaBH4 hoặc LiAlH4, tạo thành",options:["alcohol bậc hai.","alcohol bậc một.","ketone.","alcohol bậc ba."],correct:1, explain:"Các tác nhân hydride (NaBH4, LiAlH4) khử nhóm -CHO ở đầu mạch bằng cách cộng thêm H, biến nó thành nhóm -CH2OH, tức là alcohol bậc 1."},
+            {q:"Propionic aldehyde có công thức cấu tạo là",options:["CH3–CH(CH3)–CHO.","HCOO–CH2–CH3.","CH3–CH2–CHO.","CH3–CH2–CH2–CHO."],correct:2, explain:"Tên thông thường Propionic aldehyde tương đương với mạch 3 carbon bão hòa (propanal). Công thức chuẩn là CH3-CH2-CHO."},
+            {q:"Cho: ethyl alcohol, ethylene glycol, glycerol, propyl alcohol. Số chất tác dụng với Cu(OH)2 là",options:["1.","2.","4.","3."],correct:1, explain:"Chỉ có polyalcohol (≥ 2 nhóm -OH kề nhau) mới hòa tan được Cu(OH)2. Ở đây là ethylene glycol và glycerol (2 chất). Ethyl và propyl alcohol là alcohol đơn chức."},
+            {q:"Acetic acid được điều chế bằng phương pháp lên men giấm từ dung dịch chất nào?",options:["CH3OH","HCOOH","C2H5OH","CH3CHO"],correct:2, explain:"Quá trình lên men giấm là sự oxi hóa sinh học dung dịch cồn loãng (C2H5OH) bởi oxygen không khí dưới tác dụng của xúc tác men giấm."},
+            {q:"Trong công nghiệp ethanol được điều chế từ X bằng phản ứng hợp nước. X là",options:["CH4.","C2H2.","C2H6.","C2H4."],correct:3, explain:"Sản xuất ethanol quy mô công nghiệp hóa dầu thực hiện bằng cách cho khí ethylene (C2H4) cộng hợp với hơi nước (hợp nước) ở nhiệt độ cao, xúc tác H3PO4."},
+            {q:"Tên gọi thông thường của dẫn xuất halogen CHCl3 là",options:["methyl chloride.","propyl chloride.","trichloromethane.","chloroform."],correct:3, explain:"Trichloromethane (CHCl3) được biết đến rộng rãi với tên thông thường là Chloroform, một chất lỏng từng được dùng làm thuốc gây mê."},
+            {q:"Trong phản ứng với dung dịch Br2, aldehyde đóng vai trò là chất",options:["bị khử.","nhận electron.","khử.","oxi hóa."],correct:2, explain:"Aldehyde phản ứng với Br2/H2O bị oxi hóa thành carboxylic acid (số oxi hóa của C tăng). Bản thân nó đóng vai trò là chất khử (nhường electron)."},
+            {q:"Cho hợp chất carbonyl (CH3)2CH-CO-CH3. Tên theo danh pháp thay thế là",options:["3-methylbutan-2-ol.","1,1-dimethypropan-2-one.","3-methylbutan-2-one.","2-methylbutan -3-one."],correct:2, explain:"Mạch chính 4C (butanone). Đánh số từ phải sang để nhóm C=O ở vị trí số 2 nhỏ nhất. Nhánh methyl ở C số 3. Ghép lại: 3-methylbutan-2-one."},
+            {q:"Nhỏ X vào thuốc thử Tollens đun nóng xuất hiện lớp bạc sáng như gương. X là?",options:["Ethanol.","Butanone.","Glycerol.","Formaldehyde."],correct:3, explain:"Xuất hiện lớp bạc (Ag) là dấu hiệu của phản ứng tráng bạc, chỉ có ở các hợp chất chứa nhóm aldehyde (-CHO) như Formaldehyde."},
+            {q:"Đun sôi propyl bromide với KOH trong ethanol thu được sản phẩm là",options:["propan-2-ol.","propene.","propane.","propyne."],correct:1, explain:"Đun nóng dẫn xuất halogen với KOH trong dung môi alcohol sẽ ưu tiên xảy ra phản ứng tách phân tử HBr, tạo thành alkene tương ứng là propene (C3H6)."},
+            {q:"Nhóm carbonyl có chứa liên kết đôi",options:["C=O phân cực về phía nguyên tử O.","C=O phân cực về phía nguyên tử C.","C=O không phân cực.","C=C không phân cực."],correct:0, explain:"Do Oxygen có độ âm điện lớn hơn Carbon, các electron trong liên kết đôi C=O bị kéo lệch về phía nguyên tử O, làm liên kết này phân cực mạnh."},
+            {q:"Cho vài giọt nước bromine vào dung dịch phenol thấy xuất hiện",options:["kết tủa đỏ nâu.","kết tủa trắng.","dung dịch màu xanh.","bọt khí."],correct:1, explain:"Hiện tượng đặc trưng khi cho phenol phản ứng với nước bromine là xuất hiện ngay kết tủa màu trắng (2,4,6-tribromophenol) ở điều kiện thường."},
+            {q:"Chất nào sau đây là chất rắn ở điều kiện thường?",options:["Ethanol.","Phenol.","Toluene.","Glycerol."],correct:1, explain:"Phenol tinh khiết là chất rắn kết tinh, không màu, nóng chảy ở 43 độ C. Các chất còn lại trong danh sách đều là chất lỏng."},
+            {q:"Hợp chất chứa nhóm C=O liên kết với nguyên tử C hoặc H được gọi là",options:["dẫn xuất halogen.","hợp chất carbonyl.","các hợp chất phenol.","hợp chất alcohol."],correct:1, explain:"CT GDPT 2018 định nghĩa hợp chất carbonyl là hợp chất hữu cơ mà phân tử chứa nhóm chức carbonyl (>C=O) liên kết trực tiếp với nguyên tử Carbon hoặc Hydrogen."},
+            {q:"Phenol phản ứng được với dung dịch nào sau đây?",options:["KOH.","NaHCO3.","HCl.","NaCl."],correct:0, explain:"Với tính acid yếu, phenol phản ứng được với base mạnh như KOH tạo thành muối potassium phenoxide. Nó không phản ứng với muối hoặc acid khác."},
+            {q:"Phenol là hợp chất có chứa vòng benzene, công thức cấu tạo của phenol là",options:["C6H5OH","C6H5CH3","C6H5NH2","C6H5CH2OH"],correct:0, explain:"Phenol đơn giản nhất có cấu tạo gồm 1 nhóm hydroxy (-OH) liên kết trực tiếp vào vòng benzene (C6H5-). Công thức là C6H5OH."},
+            {q:"Tách nước từ một phân tử alcohol ở 180oC, xúc tác H2SO4 đặc sẽ tạo thành",options:["alkyne.","alkane.","ether.","alkene."],correct:3, explain:"Ở 170-180 độ C, xúc tác H2SO4 đặc sẽ thực hiện phản ứng tách nước nội phân tử của alcohol, sinh ra hợp chất không no là alkene."},
+            {q:"Tách HBr từ 2-bromobutane với KOH/alcohol, sản phẩm chính theo Zaitsev là",options:["but-2-ene","pent-2-ene","but-1-ene","but-1-yne"],correct:0, explain:"Quy tắc Zaitsev: Nguyên tử Br ưu tiên tách cùng H ở nguyên tử C kề bên bậc cao hơn (CH2 bên trong mạch), tạo ra nối đôi ở giữa là but-2-ene."},
+            {q:"Quá trình nào sau đây không tạo ra acetaldehyde?",options:["CH2=CH2 + H2O (xt H3PO4).","CH2=CH2 + O2 (to, xt).","CH3−CHCl2 + dd NaOH (to).","CH3−CH2OH + CuO (to)."],correct:0, explain:"Cộng nước vào ethylene (CH2=CH2) sẽ tạo ra alcohol là Ethanol (CH3CH2OH), chứ không tạo ra acetaldehyde. Các phản ứng kia đều tạo acetaldehyde."},
+            {q:"Aldehyde X có công thức CH3CH2CHO. Tên gọi của X là",options:["propanal.","butanal.","ethanal.","pentanal."],correct:0, explain:"Mạch chính có 3 nguyên tử Carbon (propane). Hợp chất chứa nhóm -CHO nên có hậu tố '-al'. Ghép lại ta được tên thay thế là propanal."},
+            {q:"Theo chiều tăng khối lượng mol, độ tan trong nước của các alcohol",options:["không đổi.","biến đổi không theo quy luật.","giảm dần.","tăng dần."],correct:2, explain:"Khi mạch Carbon dài ra (tăng khối lượng), phần gốc hydrocarbon 'kị nước' lớn dần và cản trở khả năng tạo liên kết hydrogen của nhóm -OH, làm độ tan giảm đi."},
+            {q:"Chất nào sau đây tác dụng với kim loại Na sinh ra khí H2?",options:["C2H5OH.","CH4.","HCHO.","CH3COOCH3."],correct:0, explain:"Nhóm -OH trong alcohol có nguyên tử H linh động, dễ dàng bị kim loại kiềm (Na) thế chỗ để giải phóng khí Hydrogen (H2)."},
+            {q:"Nhiệt độ sôi của alcohol cao hơn so với hydrocarbon tương đương là do",options:["alcohol có phản ứng với Na.","phân tử alcohol có liên kết cộng hoá trị.","giữa các phân tử alcohol có liên kết hydrogen.","alcohol có nguyên tử oxi trong phân tử."],correct:2, explain:"Liên kết hydrogen liên phân tử đóng vai trò quyết định. Nó cần nhiều năng lượng nhiệt để phá vỡ hơn so với lực van der Waals của hydrocarbon, làm tsôi cao hơn."},
+            {q:"Phản ứng của CH3CHO với NaBH4 và Cu(OH)2 đun nóng chứng tỏ CH3CHO",options:["vừa có tính oxi hóa, vừa có tính khử.","có tính oxi hóa.","Có tính acid.","có tính khử."],correct:0, explain:"Tác dụng NaBH4 (khử) -> CH3CHO nhận H (tính oxi hóa). Tác dụng Cu(OH)2 (oxi hóa) -> CH3CHO nhường e (tính khử). Vậy CH3CHO có cả 2 tính chất."},
+            {q:"Xăng sinh học E5 được tạo nên từ pha trộn xăng thông thường với chất nào?",options:["CH3OCH3.","C2H5OH.","C2H6.","CH3OH."],correct:1, explain:"Nhiên liệu xăng E5 là sự kết hợp giữa xăng khoáng truyền thống và 5% cồn sinh học (Ethanol - C2H5OH) khan nước để giảm ô nhiễm."},
+            {q:"Trong số CH3COOH, C6H5COOH, C2H5COOH, HCOOH. Chất có nhiệt độ sôi 118,2 oC là",options:["C6H5COOH.","C2H5COOH.","CH3COOH.","HCOOH."],correct:2, explain:"Dựa vào dữ liệu thực nghiệm SGK, Acetic acid (CH3COOH) có nhiệt độ sôi chuẩn là 118,2 oC. HCOOH sôi thấp hơn (100,5 oC)."},
+            {q:"Khi cho ethanal phản ứng với Cu(OH)2/NaOH đun nóng, hiện tượng là",options:["Cu(OH)2 bị tan ra tạo dung dịch màu xanh.","Sinh ra CuO màu đen.","Có mùi chua của giấm.","Tạo kết tủa đỏ gạch do phản ứng sinh ra Cu2O."],correct:3, explain:"Đun nóng nhóm aldehyde với Cu(OH)2 trong môi trường kiềm sẽ xảy ra phản ứng oxi hóa khử, tạo ra muối và kết tủa Copper(I) oxide (Cu2O) có màu đỏ gạch."},
+            {q:"Alcohol no, đơn chức là hợp chất hữu cơ mà …….",options:["có nhóm -OH liên kết với gốc alkyl.","có một nhóm -OH liên kết với gốc hydrocarbon.","có một nhóm -OH liên kết với gốc alkyl.","có nhóm -OH liên kết với gốc hydrocarbon."],correct:2, explain:"Alcohol no, đơn chức chỉ chứa duy nhất 1 nhóm chức -OH và gốc hydrocarbon của nó hoàn toàn bão hòa (gốc alkyl CnH2n+1)."},
+            {q:"Alcohol nào phản ứng với Cu(OH)2 tạo dung dịch màu xanh lam đậm?",options:["Ethanol.","Methanol.","Propan-2-ol.","Glycerol."],correct:3, explain:"Glycerol (C3H5(OH)3) là một polyalcohol có 3 nhóm -OH kề nhau, thỏa mãn điều kiện hòa tan Cu(OH)2 tạo dung dịch phức màu xanh lam."},
+            {q:"Công thức cấu tạo thu gọn của formic aldehyde là",options:["CH3-CHO.","OHC-CHO.","HCHO.","CH2=CH-CHO."],correct:2, explain:"Formic aldehyde (hay formaldehyde/methanal) là aldehyde đơn giản nhất, chỉ gồm 1 nguyên tử Carbon liên kết đôi với O và liên kết đơn với 2 nguyên tử H: HCHO."},
+            {q:"C2H5COCH3 tham gia phản ứng với I2 trong môi trường kiềm tạo thành kết tủa màu",options:["đỏ gạch.","vàng.","tím.","trắng bạc."],correct:1, explain:"Hợp chất chứa cụm methyl ketone (như butanone C2H5-CO-CH3) sẽ phản ứng với I2/NaOH sinh ra iodoform (CHI3) là chất rắn kết tủa màu vàng."},
+            {q:"Ketone là hợp chất hữu cơ trong phân tử có",options:["nhóm –OH liên kết với C no.","nhóm –CHO liên kết với C hoặc H.","nhóm –CO- liên kết với hai gốc hydrocarbon.","nhóm –COO- liên kết với hai gốc hydrocarbon."],correct:2, explain:"Đặc điểm nhận diện Ketone là nhóm chức carbonyl (>C=O) nằm ở giữa mạch, liên kết trực tiếp với 2 gốc hydrocarbon ở hai bên."},
+            {q:"Trong thể thao, thuốc xịt gây tê cục bộ chứa hợp chất chính là",options:["carbon dioxide.","chloroethane.","hydrogen chloride.","chloromethane."],correct:1, explain:"Chloroethane (C2H5Cl) là chất lỏng sôi ở nhiệt độ thấp (12 oC). Khi xịt lên da, nó bay hơi rất nhanh thu nhiệt mạnh làm lạnh cục bộ, gây tê giảm đau."},
+            {q:"Cho lá zinc mỏng vào dung dịch X, thấy kẽm tan và sủi bọt khí. Chất X là",options:["ethyl alcohol.","glycerol.","saccharose.","acetic acid."],correct:3, explain:"Acetic acid là acid yếu nhưng vẫn tác dụng được với kim loại đứng trước H (như Zn) để tạo muối và giải phóng bọt khí Hydrogen."},
+            {q:"Sản phẩm của phản ứng: CH3COOH + C2H5OH (xt H2SO4 đặc) là",options:["CH3COOCH3.","CH3COOC2H5.","C2H5COOCH3.","HCOOC2H5."],correct:1, explain:"Phản ứng ester hóa: gốc CH3CO- của acid kết hợp với nhóm -OC2H5 của alcohol tạo thành ester ethyl acetate (CH3COOC2H5) và nước."},
+            {q:"Sản phẩm hữu cơ của phản ứng: CH3CHO + Br2 + H2O là",options:["CH3COOH.","CH3CH2OH.","CH3COCH3.","HCOOH."],correct:0, explain:"Dung dịch nước Bromine có tính oxi hóa nhẹ, sẽ oxi hóa nhóm aldehyde (-CHO) thành nhóm carboxylic acid (-COOH), tạo ra CH3COOH."},
+            {q:"Khử CH3CHO bằng LiAlH4 thu được",options:["HCOOH.","CH3OH.","CH3COOH.","CH3CH2OH."],correct:3, explain:"Tác nhân khử mạnh LiAlH4 sẽ cộng H2 vào nhóm chức aldehyde (C=O thành CH-OH), khử CH3CHO tạo thành alcohol bậc 1 là ethanol (CH3CH2OH)."},
+            {q:"Chất nào dưới đây phản ứng với Cu(OH)2/NaOH thu được kết tủa màu đỏ gạch?",options:["CH3CH2OH.","CH3−CO−CH3.","HOCH2CH2OH.","CH3CH2CHO."],correct:3, explain:"Chỉ có hợp chất chứa nhóm chức aldehyde (-CHO) đun nóng với Cu(OH)2 trong môi trường kiềm mới xảy ra phản ứng oxi hóa tạo kết tủa Cu2O đỏ gạch."},
+            {q:"Đun nóng carboxylic acid với alcohol (xt H2SO4 đặc) tạo ra sản phẩm nào?",options:["alkane.","muối.","aldehyde.","ester."],correct:3, explain:"Phản ứng giữa carboxylic acid và alcohol dưới xúc tác acid đặc đun nóng được gọi là phản ứng ester hóa, tạo ra sản phẩm thuộc loại hợp chất ester."},
+            {q:"Phát biểu nào không phù hợp với tính chất vật lí của dẫn xuất halogen?",options:["Tồn tại ở 3 thể rắn, lỏng hoặc khí.","Khối lượng phân tử nhỏ thường là chất khí.","Một số dẫn xuất có hoạt tính sinh học.","Dẫn xuất halogen không tan trong nước và các dung môi hữu cơ."],correct:3, explain:"Phát biểu sai là D. Dẫn xuất halogen kị nước nên không tan trong nước, NHƯNG chúng là dung môi hữu cơ phân cực yếu nên rất dễ tan trong các dung môi hữu cơ khác."},
+            {q:"Tên gọi của hợp chất có công thức CH3-CH2-CO-CH3 là",options:["butan-2-one.","butan-3-one.","methylpropanal.","butanone."],correct:3, explain:"Mạch 4 carbon chứa nhóm ketone gọi là butanone. Do nhóm C=O chỉ có thể ở vị trí số 2 nên không cần số chỉ vị trí (gọi là butanone, không gọi butan-2-one)."},
+            {q:"Alcohol tách nước ở 140oC với H2SO4 đặc thu được sản phẩm hữu cơ là",options:["ether.","aldehyde.","alkyne.","alkene."],correct:0, explain:"Ở điều kiện 140 oC, phản ứng tách nước xảy ra giữa 2 phân tử alcohol (tách nước liên phân tử) để tạo thành hợp chất Ether."},
+            {q:"Khi hòa tan vào nước, acetic acid",options:["không tan trong nước","phân li hoàn toàn","phân li một phần","không phân li"],correct:2, explain:"Acetic acid (CH3COOH) là một acid yếu. Nó tan tốt trong nước nhưng chỉ có một tỉ lệ nhỏ các phân tử phân li ra ion H+ và CH3COO- (phân li một phần)."},
+            {q:"Trong các chất sau đây, chất nào có nhiệt độ sôi lớn nhất?",options:["C2H6.","CH3OH.","CH3F.","CH3Cl."],correct:1, explain:"Methanol (CH3OH) là chất duy nhất trong nhóm có liên kết O-H phân cực mạnh, tạo được liên kết hydrogen liên phân tử, đẩy nhiệt độ sôi của nó lên cao nhất."},
+            {q:"Nhóm chức của ketone là",options:["-O-","-CHO","-CO-","-COO-"],correct:2, explain:"Nhóm chức đặc trưng cho ketone là nhóm carbonyl (>C=O), hay viết gọn là -CO- nằm liên kết với 2 gốc hydrocarbon ở hai bên."},
+            {q:"Trong các alcohol sau, alcohol nào có nhiệt độ sôi cao nhất?",options:["CH3CH2OH.","CH3CH2CH2CH2OH.","CH3CH2CH2OH.","HOCH2CH2OH."],correct:3, explain:"Ethylene glycol (HOCH2CH2OH) có đến 2 nhóm -OH, tạo được nhiều liên kết hydrogen liên phân tử hơn hẳn các alcohol đơn chức, nên sôi ở nhiệt độ cao nhất."},
+            {q:"Trong các chất sau, chất nào thuộc loại phenol?",options:["2-methylbenzoic acid.","2-methylcyclohexanol.","Benzyl alcohol.","o-cresol (2-methylphenol)."],correct:3, explain:"o-cresol (2-methylphenol) có nhóm -OH gắn TRỰC TIẾP vào vòng thơm benzene, thỏa mãn định nghĩa của phenol. Benzyl alcohol thì OH gắn ở nhánh."},
+            {q:"Chất lỏng thu được khi đun nóng CH3OH và CH3CH2COOH với H2SO4 đặc là",options:["ethyl formate.","methyl propionate.","propyl formate.","ethyl propionate."],correct:1, explain:"Ester hóa: gốc acid propionic (CH3CH2COO-) kết hợp với gốc alcohol methyl (-CH3) tạo ra ester có tên là methyl propionate."},
+            {q:"Aldehyde là hợp chất hữu cơ trong phân tử có",options:["nhóm –COO- liên kết trực tiếp với C hoặc H.","nhóm –COOH liên kết trực tiếp với C hoặc H.","nhóm –CHO liên kết trực tiếp với C hoặc H.","nhóm –OH liên kết trực tiếp với C no."],correct:2, explain:"Theo định nghĩa, Aldehyde chứa nhóm formyl (-CHO) bao gồm 1 nhóm carbonyl liên kết với ít nhất 1 nguyên tử H hoặc gốc Carbon."},
+            {q:"Carboxylic acid là những hợp chất hữu cơ trong phân tử có",options:["nhóm C=O liên kết trực tiếp với C hoặc H.","nhóm –OH liên kết trực tiếp với C hoặc H.","nhóm –COOH liên kết trực tiếp với C hoặc H.","nhóm –CHO liên kết trực tiếp với C hoặc H."],correct:2, explain:"Nhóm carboxyl (-COOH) là nhóm chức quy định tính chất hóa học của Carboxylic acid. Nhóm này liên kết trực tiếp với Carbon của gốc hoặc H."},
+            {q:"Chất nào là chất khí ở điều kiện thường",options:["C2H5OH.","C3H5(OH)3.","CH3CH2CHO.","HCHO."],correct:3, explain:"Formaldehyde (HCHO) là aldehyde đơn giản nhất, có khối lượng phân tử rất nhỏ nên nó tồn tại ở trạng thái khí ở điều kiện nhiệt độ phòng."},
+            {q:"Phản ứng CH3CH2Cl + KOH (trong C2H5OH) -> CH2=CH2 thuộc loại phản ứng nào?",options:["Phản ứng tách.","Phản ứng thế.","Phản ứng cộng.","Phản ứng oxi hóa – khử."],correct:0, explain:"Đun nóng dẫn xuất halogen với kiềm trong dung môi alcohol khiến phân tử mất đi 1 nguyên tử H và 1 nguyên tử Cl (tách HCl) tạo liên kết đôi. Đây là phản ứng tách."},
+            {q:"Phenol phản ứng được với dung dịch chất nào sau đây?",options:["NaHCO3 và CH3OH.","HCl và NaOH.","NaCl và NaHCO3.","Br2 và NaOH."],correct:3, explain:"Phenol có tính acid yếu phản ứng với base (NaOH). Vòng benzene giàu electron dễ dàng phản ứng thế với dung dịch Br2 tạo kết tủa."},
+            {q:"Nhóm -COOH có tên gọi là",options:["carboxylic","carbonyl","carbonic","carboxyl"],correct:3, explain:"Nhóm -COOH được tạo thành từ cấu trúc của nhóm carbonyl (>C=O) và nhóm hydroxyl (-OH), ghép tên lại thành nhóm carboxyl."},
+            {q:"Hợp chất nào phản ứng với HCN cho sản phẩm là cyanohydrin?",options:["C4H9OH","CH3CH3","C2H5OH","CH3CHO"],correct:3, explain:"Chỉ có hợp chất carbonyl (như CH3CHO) mới tham gia phản ứng cộng nucleophile với HCN vào liên kết C=O tạo ra cyanohydrin."},
+            {q:"Dung dịch acetic acid không phản ứng được với chất nào sau đây?",options:["NaOH","Na2CO3","Mg","NaCl"],correct:3, explain:"Acetic acid là acid, tác dụng với base (NaOH), muối của acid yếu hơn (Na2CO3), kim loại (Mg). Không tác dụng với muối của acid mạnh NaCl."},
+            {q:"Chất nào tác dụng với Cu(OH)2 tạo dung dịch màu xanh lam đặc trưng?",options:["Glycerol.","Ethyl alcohol.","Phenol.","Isopropyl alcohol."],correct:0, explain:"Hòa tan Cu(OH)2 ở nhiệt độ thường là phản ứng nhận biết polyalcohol có từ 2 nhóm -OH kề nhau (như Glycerol có 3 nhóm OH kề)."},
+            {q:"Tên thông thường của CH3CHO là",options:["propionic aldehyde.","acetic aldehyde.","acrylic aldehyde.","benzoic aldehyde."],correct:1, explain:"CH3CHO tương ứng với mạch 2 Carbon, được gọi theo tên thông thường bắt nguồn từ acetic acid là acetic aldehyde (hay acetaldehyde)."},
+            {q:"Trong dãy đồng đẳng alcohol no đơn chức, khi mạch cacbon tăng thì:",options:["Nhiệt độ sôi tăng, khả năng tan trong nước tăng.","Nhiệt độ sôi tăng, khả năng tan trong nước giảm.","Nhiệt độ sôi giảm, độ tan giảm.","Nhiệt độ sôi giảm, độ tan tăng."],correct:1, explain:"Mạch C kéo dài -> khối lượng & tương tác van der Waals tăng -> Nhiệt độ sôi tăng. Đồng thời gốc kị nước dài ra lấn át liên kết hydrogen -> Độ tan giảm."},
+            {q:"Phenol là hợp chất hữu cơ, trong phân tử có",options:["nhóm –OH liên kết trực tiếp với carbon no và vòng benzene.","nhóm –OH liên kết với carbon no.","nhóm –OH và vòng benzene.","nhóm –OH liên kết trực tiếp với carbon của vòng benzene."],correct:3, explain:"Định nghĩa SGK: Phenol có cấu tạo gồm nhóm hydroxy (-OH) gắn TRỰC TIẾP vào nguyên tử Carbon của hệ thống vòng thơm benzene."},
+            {q:"Công thức cấu tạo thu gọn của aldehyde formic là",options:["HCHO.","CH2=CH-CHO.","OHC-CHO.","CH3-CHO."],correct:0, explain:"Aldehyde formic (methanal) là aldehyde nhỏ nhất, có 1 nguyên tử C. Công thức cấu tạo thu gọn là HCHO."},
+            {q:"Phenol (C6H5OH) không phản ứng với chất nào sau đây?",options:["Na.","NaOH.","Br2.","NaHCO3."],correct:3, explain:"Tính acid của phenol rất yếu, yếu hơn cả carbonic acid (H2CO3) nên nó không thể đẩy H2CO3 ra khỏi muối NaHCO3."},
+            {q:"Cho phenol vào nước lạnh có hiện tượng nào sau đây?",options:["Có sủi bọt khí.","Phenol tan ngay.","Có vẩn đục màu trắng.","Có kết tủa màu đen."],correct:2, explain:"Phenol tinh khiết ít tan trong nước lạnh do gốc phenyl kị nước lớn. Khi cho vào nước lạnh nó tạo thành dung dịch vẩn đục (hệ nhũ tương). Nó chỉ tan vô hạn ở >66oC."},
+            {q:"Cặp chất nào sau đây vừa có thể tác dụng với Na và NaOH ?",options:["C6H5CH2OH, C6H5CH3","C2H5OH, C6H5OH","C6H5OH, CH3-C6H4OH","C6H5CH2OH, CH3-C6H4OH"],correct:2, explain:"Để phản ứng với cả Na và NaOH, hợp chất phải có tính acid. Phenol (C6H5OH) và cresol (CH3-C6H4OH) thuộc loại phenol nên thỏa mãn điều kiện này."},
+            {q:"Alcohol nào có phản ứng với CuO, đun nóng tạo thành aldehyde?",options:["alcohol bậc 1, 2.","alcohol bậc 1.","alcohol bậc 2.","alcohol bậc 3."],correct:1, explain:"Oxi hóa không hoàn toàn alcohol bậc 1 (nhóm -CH2OH ở đầu mạch) bằng CuO nung nóng sẽ thu được sản phẩm là aldehyde (-CHO)."},
+            {q:"Bậc của alcohol là",options:["bậc của nguyên tử carbon trong phân tử.","bậc của nguyên tử carbon liên kết với nhóm -OH","số nguyên tử carbon trong phân tử alcohol.","số nhóm chức có trong phân tử."],correct:1, explain:"CT 2018 định nghĩa: Bậc của alcohol được tính bằng bậc của nguyên tử Carbon no mà nhóm -OH liên kết trực tiếp vào."},
+            {q:"Hợp chất nào sau đây có tên là butanal?",options:["CH3CH2COCH3.","CH3CH2CH2CHO.","CH3CH2CHO.","(CH3)2CHCHO"],correct:1, explain:"Butanal có hậu tố '-al' (aldehyde) và 'but' (mạch chính 4 Carbon không nhánh). Công thức cấu tạo tương ứng là CH3-CH2-CH2-CHO."},
+            {q:"Phản ứng CH3-CHO + HCN -> CH3CH(OH)CN thuộc loại phản ứng nào?",options:["Phản ứng cộng.","Phản ứng thế.","Phản ứng tách","Phản ứng oxi hóa – khử."],correct:0, explain:"Đây là phản ứng cộng nucleophile, trong đó phân tử HCN phá vỡ liên kết đôi C=O và cộng gộp hoàn toàn vào phân tử aldehyde tạo cyanohydrin."},
+            {q:"Chất nào dưới đây có phản ứng với thuốc thử Tollens?",options:["Methane.","Ethanal.","Acetone.","Ethanol."],correct:1, explain:"Thuốc thử Tollens (phản ứng tráng bạc) là phản ứng nhận biết đặc trưng của nhóm chức aldehyde. Ethanal (CH3CHO) có chứa nhóm này."},
+            {q:"Quy tắc tách Zaitsev được phát biểu như sau",options:["Nguyên tử halogen ưu tiên tách cùng nguyên tử H ở carbon bên cạnh có bậc cao hơn.","Nguyên tử N ưu tiên tách cùng H ở carbon bên cạnh có bậc cao hơn.","Nguyên tử O ưu tiên tách cùng H ở carbon bên cạnh có bậc cao hơn.","Nguyên tử C ưu tiên tách cùng H ở carbon bên cạnh có bậc cao hơn."],correct:0, explain:"Quy tắc Zaitsev: Trong phản ứng tách HX, nguyên tử halogen X ưu tiên bị tách cùng nguyên tử H ở C liền kề bậc cao hơn (ít H hơn) để tạo alkene sản phẩm chính."},
+            {q:"Xăng sinh học E5 được tạo nên từ việc pha trộn xăng thông thường với",options:["CH3OCH3.","C2H5OH.","C2H6.","CH3OH."],correct:1, explain:"Chữ 'E' viết tắt của Ethanol. Xăng E5 là hỗn hợp chứa 5% thể tích Ethanol sinh học (C2H5OH) và 95% xăng khoáng."},
+            {q:"Propanone bị khử bởi tác nhân LiAlH4 tạo thành sản phẩm có cấu tạo là",options:["CH3CH(OH)CH3.","CH3CH2CH2OH.","CH3CH2CHO.","CH3OCH2CH3."],correct:0, explain:"Tác nhân khử LiAlH4 sẽ cộng H2 vào ketone (propanone), chuyển nhóm >C=O thành alcohol bậc 2 tương ứng: propan-2-ol (CH3CH(OH)CH3)."},
+            {q:"Chất phản ứng được với AgNO3 trong dung dịch NH3, đun nóng tạo ra Ag là",options:["CH3NH2.","CH3CH2OH.","CH3CHO.","CH3COOH."],correct:2, explain:"Sự tạo thành kết tủa kim loại Ag là dấu hiệu của phản ứng tráng gương của thuốc thử Tollens, đặc trưng cho hợp chất chứa nhóm formyl (-CHO) như CH3CHO."},
+            {q:"Cho ethanol tác dụng Na thì thu được H2 và",options:["C2H5ONa.","CH3COONa.","CH3ONa.","C6H5ONa."],correct:0, explain:"Na thế vị trí H linh động trong nhóm OH: 2C2H5OH + 2Na -> 2C2H5ONa (Sodium ethoxide) + H2."},
+            {q:"Quá trình sản xuất 2,4-D và 2,4,5-T từ phenol sinh ra tạp chất độc hại là",options:["Dioxin.","CFC.","Halothane.","Chloroprene."],correct:0, explain:"Dioxin là một tạp chất không mong muốn, cực kì độc hại (gây ung thư, quái thai) sinh ra trong quá trình sản xuất các chất diệt cỏ đi từ nguyên liệu phenol ở nhiệt độ cao."},
+            {q:"Để phân biệt alcohol đơn chức với alcohol đa chức có ít nhất 2 nhóm -OH kề nhau, dùng thuốc thử",options:["dung dịch thuốc tím.","Cu(OH)2.","nước bromine.","dung dịch AgNO3."],correct:1, explain:"Dung dịch Cu(OH)2 là thuốc thử duy nhất tạo ra hiện tượng rõ rệt (hòa tan tạo dung dịch xanh lam) với polyalcohol có nhóm OH kề, alcohol đơn chức không có."},
+            {q:"Tên thay thế của CH3–CH(CH3)–CH2–CHO là",options:["3–methylbutanal.","2–methylbutanal.","isopentanal.","pentanal."],correct:0, explain:"Mạch chính 4C (butanal). Đánh số 1 từ nhóm -CHO. Vị trí nhóm methyl ở C số 3. Ghép lại ta có 3-methylbutanal."},
+            {q:"Sản phẩm thế chloride CH3Cl tồn tại ở trạng thái",options:["lỏng.","tinh thể.","rắn.","khí."],correct:3, explain:"Do có khối lượng phân tử rất nhỏ và tương tác van der Waals yếu, dẫn xuất chloromethane (CH3Cl) tồn tại ở thể khí ở điều kiện thường."},
+            {q:"Chất nào sau đây dùng để điều chế ethanol theo phương pháp sinh hóa?",options:["acetylene","ethylene","tinh bột","methane"],correct:2, explain:"Phương pháp sinh hóa sản xuất ethanol sử dụng enzyme để lên men các nguyên liệu hữu cơ chứa đường hoặc tinh bột (gạo, ngô, sắn)."},
+            {q:"Dẫn xuất halogen nào ở thể lỏng",options:["C2H5Cl","CH3Br","CH3Cl.","C3H7Cl."],correct:3, explain:"Các dẫn xuất C1, C2 thường là chất khí. Từ C3 trở đi (như C3H7Cl), khối lượng phân tử và lực van der Waals tăng đủ lớn để chúng tồn tại ở thể lỏng."},
+            {q:"Formalin dùng bảo quản mẫu sinh vật là:",options:["dung dịch rất loãng của aldehyde formic.","dung dịch aldehyde formic 37 - 40%.","tên gọi khác của aldehyde formic.","aldehyde formic nguyên chất."],correct:1, explain:"Formalin là tên gọi thương mại của dung dịch bão hòa khí formaldehyde trong nước, có nồng độ khoảng 37% - 40%."},
+            {q:"Tên gọi thay thế của dẫn xuất halogen CH3 – CH2 – CH2Br là",options:["propyl bromide.","2-bromopropane.","3-bromopropane.","1-bromopropane."],correct:3, explain:"Mạch 3 carbon (propane), nhóm Br gắn ở Carbon số 1. Tên thay thế chuẩn là 1-bromopropane."},
+            {q:"Tên thông thường của C6H5CHO là",options:["acetic aldehyde.","benzoic aldehyde.","acrylic aldehyde.","propionic aldehyde."],correct:1, explain:"Hợp chất có nhóm aldehyde gắn trực tiếp vào vòng benzene có tên thông thường dựa theo benzoic acid, gọi là benzoic aldehyde (hay benzaldehyde)."},
+            {q:"Tên thay thế của CH3-CH=O là",options:["methanal.","ethanol.","methanol.","ethanal."],correct:3, explain:"Mạch chính có 2 Carbon bão hòa (ethane). Gắn thêm hậu tố '-al' của nhóm aldehyde, ta được tên thay thế ethanal."},
+            {q:"Ở điều kiện thường, các aldehyde nào sau đây tan tốt trong nước?",options:["HCHO, C6H13CHO.","CH3CHO, C7H15CHO.","C6H13CHO, C7H15CHO.","HCHO, CH3CHO."],correct:3, explain:"Các aldehyde đầu dãy (HCHO, CH3CHO) có gốc hydrocarbon nhỏ nên tan rất tốt trong nước nhờ liên kết hydrogen với nước. Gốc C6, C7 quá dài gây kị nước."},
+            {q:"Hợp chất nào sau đây có phản ứng tạo iodoform?",options:["CH3CHO","CH≡CH","CH2=CH2","C6H5OH"],correct:0, explain:"Phản ứng Iodoform nhận biết nhóm methyl ketone (CH3-CO-). Acetaldehyde (CH3CHO) là aldehyde duy nhất chứa cấu trúc này nên có phản ứng."},
+            {q:"Chất khí thu được khi cho HCOOH tác dụng với Zn là",options:["SO2.","NO2.","CO2.","H2."],correct:3, explain:"Formic acid (HCOOH) có tính acid, hòa tan được kim loại kẽm (đứng trước H) sinh ra muối kẽm và giải phóng khí Hydrogen (H2)."},
+            {q:"Carboxylic acid có nhiệt độ sôi cao hơn alcohol có phân tử khối tương đương vì có",options:["liên kết ion.","liên kết hydrogen kép.","liên kết cộng hoá trị.","liên kết cho – nhận."],correct:1, explain:"Hai phân tử acid có thể tự liên kết với nhau bằng 2 liên kết hydrogen tạo thành vòng (dạng dimer) vô cùng bền vững, làm nhiệt độ sôi tăng vọt."},
+            {q:"Nhỏ từ từ dd bromine vào dung dịch phenol, hiện tượng quan sát được là?",options:["xuất hiện kết tủa trắng.","không xảy ra hiện tượng gì.","mất màu bromine và xuất hiện kết tủa trắng.","dung dịch trong suốt."],correct:2, explain:"Phenol tham gia phản ứng thế ngay ở nhiệt độ thường, tiêu thụ bromine (làm mất màu) và sinh ra chất rắn không tan 2,4,6-tribromophenol (kết tủa trắng)."},
+            {q:"Trong các chất sau đây, chất nào có nhiệt độ sôi lớn nhất?",options:["C2H6.","CH3OH.","C2H5OH.","CH3Cl."],correct:2, explain:"Chỉ có alcohol (CH3OH, C2H5OH) mới có liên kết hydrogen liên phân tử. C2H5OH có phân tử khối lớn hơn CH3OH nên tương tác van der Waals mạnh hơn, sôi cao hơn."},
+            {q:"Nhóm carboxyl tạo thành bởi 2 nhóm",options:["-OH, CH=O.","-OH, -OH.","-OH, >C=O.",">C=O, >C=O."],correct:2, explain:"Cái tên 'carboxyl' được ghép từ tiền tố của carbonyl (>C=O) và hậu tố của hydroxyl (-OH)."},
+            {q:"Ở điều kiện thường thì phenol là chất",options:["lỏng, màu hồng.","lỏng, không màu.","rắn, không màu.","khí, màu hồng."],correct:2, explain:"Ở điều kiện bình thường, phenol tinh khiết tồn tại ở thể rắn, dạng các tinh thể không màu. Để lâu trong không khí dễ bị oxi hóa thành màu phớt hồng."},
+            {q:"Các phân tử carboxylic acid có thể liên kết với nhau qua liên kết nào sau đây?",options:["Liên kết ion.","Liên kết kim loại.","Liên kết cộng hóa trị.","Liên kết hydrogen."],correct:3, explain:"Lực hút tĩnh điện giữa nguyên tử H linh động của nhóm -OH và cặp electron tự do của nguyên tử O (trong nhóm C=O) tạo ra liên kết hydrogen giữa các phân tử acid."},
+            {q:"Chất nào sau đây có thể nhận ra bằng phản ứng tạo iodoform?",options:["pentan-3-one.","propanal.","pentan-2-one.","ethanol."],correct:2, explain:"Pentan-2-one (CH3-CO-CH2-CH2-CH3) chứa cấu trúc nhóm methyl ketone (CH3-CO-) ở đầu mạch nên sẽ tạo kết tủa vàng CHI3 với I2/NaOH."},
+            {q:"Tên gốc – chức của dẫn xuất halogen CH3Cl là",options:["ethyl chloride.","methyl chloride.","phenyl chloride.","propyl chloride."],correct:1, explain:"Ghép tên gốc alkyl (CH3- là methyl) với tên của anion halogen (Cl là chloride) ta được tên gốc - chức: methyl chloride."},
+            {q:"Alcohol là hợp chất hữu cơ mà phân tử chứa nhóm OH liên kết trực tiếp với",options:["nguyên tử oxygen.","nguyên tử carbon không no.","nguyên tử carbon no.","nguyên tử carbon."],correct:2, explain:"Theo quy ước IUPAC, để được gọi là alcohol, nhóm hydroxy (-OH) phải được gắn vào một nguyên tử Carbon no (carbon lai hóa sp3)."},
+            {q:"Cho sơ đồ phản ứng: CH3CH2CH=O + H2 -> X. Hợp chất X là",options:["propanal.","propan-2-ol.","ethanol.","propan-1-ol."],correct:3, explain:"Phản ứng cộng H2 (khử) vào propanal (aldehyde 3C) sẽ tạo ra alcohol bậc 1 tương ứng có cùng số nguyên tử Carbon là propan-1-ol."},
+            {q:"Carboxylic acid phản ứng được với kim loại",options:["không tác dụng với bất kì kim loại nào.","trước H trong dãy hoạt động hoá học.","sau H trong dãy hoạt động hoá học.","kim loại nào cũng được."],correct:1, explain:"Carboxylic acid mang đầy đủ tính chất của 1 acid yếu, nó chỉ có thể oxi hóa các kim loại có tính khử trung bình-mạnh (đứng trước Hydrogen trong dãy điện hóa)."},
+            {q:"Nhỏ vài giọt nước bromine vào dung dịch chất X thấy kết tủa trắng. Chất X là",options:["glycerol.","ethanol.","acetic acid.","phenol."],correct:3, explain:"Phản ứng thế electrophile dễ dàng ở các vị trí ortho/para của vòng benzene tạo kết tủa trắng là tính chất nhận biết kinh điển của phenol."},
+            {q:"Khí thu được khi cho CH3COOH tác dụng với CaCO3 là",options:["SO2.","H2.","NO2.","CO2."],correct:3, explain:"Acetic acid hòa tan muối đá vôi (CaCO3) đẩy acid carbonic (H2CO3) ra. H2CO3 không bền phân hủy thành khí Carbon dioxide (CO2) và nước."},
+            {q:"Tên thông thường của CH2=CH-CHO là",options:["propionic aldehyde.","benzoic aldehyde.","acrylic aldehyde.","acetic aldehyde."],correct:2, explain:"Aldehyde chưa no có 3 nguyên tử Carbon được gọi theo tên thông thường của acid tương ứng là acrylic aldehyde (hoặc acrolein)."},
+            {q:"Công thức cấu tạo của acetone là",options:["CH3COCH2CH3","CH3CH2COCH2CH3","CH3CHO","CH3COCH3."],correct:3, explain:"Acetone (propanone) là ketone có cấu trúc đối xứng đơn giản nhất, với 1 nhóm carbonyl (>C=O) nằm giữa 2 nhóm methyl (-CH3)."},
+            {q:"Nhóm chức của aldehyde là",options:["-CHO","-OH.","-NH2","-COOH"],correct:0, explain:"Nhóm formyl (-CHO) gồm 1 nguyên tử Carbon liên kết đôi với Oxygen và liên kết đơn với Hydrogen là nhóm chức đặc trưng của aldehyde."},
+            {q:"Nhận định nào sau đây không đúng khi nói về acetic acid?",options:["Acetic acid là acid yếu nên không phản ứng được với đá vôi.","Acetic acid có đầy đủ các tính chất của một acid thông thường.","Acetic acid phản ứng được với ethanol tạo ester.","Acetic acid là acid yếu, làm đổi màu quỳ tím."],correct:0, explain:"Nhận định A sai vì Acetic acid tuy yếu nhưng vẫn mạnh hơn Carbonic acid của đá vôi (CaCO3), do đó nó vẫn hòa tan được đá vôi sủi bọt khí."},
+            {q:"Tên gốc – chức của C2H5Cl là",options:["ethyl chloride.","phenyl chloride.","methyl chloride.","propyl chloride."],correct:0, explain:"Gốc alkyl C2H5- tên là 'ethyl', kết hợp với gốc halogen 'chloride' tạo thành tên gốc chức ethyl chloride."},
+            {q:"Thuốc thử Cu(OH)2 dùng để nhận biết alcohol nào sau đây?",options:["Alcohol bậc III","Alcohol bậc I","Alcohol đa chức có ít nhất 2 OH kề nhau","Alcohol bậc II"],correct:2, explain:"Sự tạo thành phức đồng (II) màu xanh lam đậm là phản ứng đặc hiệu để nhận diện các alcohol có nhiều nhóm -OH liền kề (polyalcohol)."},
+            {q:"Để loại bỏ lớp cặn màu trắng CaCO3 trong ấm nước, người ta dùng",options:["Giấm ăn.","Nước","Cồn 70 độ.","Muối ăn."],correct:0, explain:"Giấm ăn chứa khoảng 5% acetic acid, đủ khả năng hòa tan cặn CaCO3 không tan thành muối calcium acetate tan được và rửa trôi."},
+            {q:"CFC là dẫn xuất chứa Cl, F... Lí do nào dưới đây phù hợp để cấm sử dụng CFC?",options:["CFC gây ra độc tính đối với con người.","CFC gây suy giảm tầng ozone.","CFC dễ gây ra các vụ nổ lớn.","CFC gây ra mưa acid."],correct:1, explain:"Dưới bức xạ UV, CFC giải phóng gốc Chlorine tự do (Cl•). Mỗi gốc này là một chất xúc tác có thể phân hủy hàng chục ngàn phân tử Ozone (O3)."},
+            {q:"Trong các hợp chất sau, hợp chất nào tham gia phản ứng iodoform?",options:["CH3COCH3.","CH3CHO.","HCHO.","Cả A và B"],correct:3, explain:"Cả Acetone (CH3-CO-CH3) và Acetaldehyde (CH3-CHO) đều chứa cấu trúc methyl ketone (CH3-CO-) nên đều tạo kết tủa vàng với I2/OH-."},
+            {q:"Đun nóng C2H5OH với H2SO4 đặc ở 140 oC, thu được sản phẩm là",options:["CH3-CH=O.","C2H5-O-C2H5.","CH2=CH2.","CH3-O-CH3."],correct:1, explain:"Kiểm soát ở nhiệt độ 140oC, H2SO4 đặc xúc tác cho quá trình tách 1 phân tử nước từ 2 phân tử ethanol để hình thành hợp chất ether (diethyl ether)."},
+            {q:"Chất nào vừa phản ứng thuốc thử Tollens vừa tạo iodoform?",options:["Formaldehyde.","Acetone.","Acetaldehyde.","Benzaldehyde."],correct:2, explain:"Acetaldehyde (CH3CHO) có nhóm -CHO -> phản ứng tráng bạc. Nó cũng chứa gốc CH3- gắn vào C=O -> phản ứng iodoform. Cả 2 tính chất đều hội tụ."},
+            {q:"Hợp chất phenol có vòng benzene, nhóm -OH và -CH3 ở vị trí 1, 4. Tên gọi là",options:["4-methylphenol.","2-methylphenol.","hydroxytoluene.","3-methylphenol."],correct:0, explain:"Đánh số vòng thơm bắt đầu từ carbon gắn -OH. Vị trí số 4 là vị trí đối đỉnh (para) chứa nhóm methyl. Ghép lại tên gọi: 4-methylphenol (hoặc p-cresol)."},
+            {q:"Cho glycerol dư vào ống nghiệm chứa Cu(OH)2. Hiện tượng quan sát được là",options:["Xuất hiện kết tủa màu xanh lam.","Không có hiện tượng.","Cu(OH)2 tan, tạo thành dung dịch màu xanh lam đậm.","Cu(OH)2 tan, tạo thành dung dịch trong suốt."],correct:2, explain:"Phản ứng ở nhiệt độ phòng giữa Cu(OH)2 và 3 nhóm -OH kề nhau của Glycerol tạo ra một phức chất đồng có khả năng hòa tan trong nước cho màu xanh đặc trưng."},
+            {q:"Phản ứng nào chứng minh phenol có tính acid?",options:["Với Na.","Với dung dịch bromine.","Với HNO3 đặc.","Với dung dịch NaOH."],correct:3, explain:"Phản ứng tác dụng với dung dịch base (như NaOH) để tạo muối và nước là phản ứng kinh điển dùng để chứng minh tính acid của bất kỳ hợp chất nào."},
+            {q:"Methyl alcohol, ethyl alcohol tan vô hạn trong nước là do",options:["hình thành liên kết cộng hoá trị với nước.","khối lượng phân tử của các alcohol nhỏ.","hình thành liên kết hydrogen với nước.","hình thành tương tác Van der waals với nước."],correct:2, explain:"Nhờ tạo được các mạng lưới liên kết hydrogen rất mạnh với phân tử H2O, các alcohol đầu dãy hòa quyện hoàn toàn vào dung môi nước."},
+            {q:"PF (nhựa phenol formaldehyde) là sản phẩm trùng ngưng của HCHO với",options:["toluene (C6H5CH3)","phenol (C6H5OH)","benezene (C6H6)","ethanol (C2H5OH)"],correct:1, explain:"Ngay trong tên gọi của nhựa đã thể hiện 2 monome thành phần: Phenol và Formaldehyde. Trùng ngưng hai chất này (xt acid/base) thu được polymer PF."},
+            {q:"Trong công nghiệp, acetone được điều chế song song bằng phương pháp nào?",options:["Chưng khan gỗ.","Oxi hoá propan-2-ol.","CH3-C≡CH + H2O (xt HgSO4).","Oxi hoá cumene (isopropyl benzene)."],correct:3, explain:"Quy trình Cumene đi từ oxi hóa isopropylbenzene, sau đó thủy phân phân cắt phân tử, cho ra 2 sản phẩm công nghiệp cốt lõi: Phenol và Acetone."},
+            {q:"Phenol lỏng không phản ứng với",options:["dung dịch HCl.","nước bromine.","dung dịch NaOH.","kim loại Na."],correct:0, explain:"Phenol (thể hiện tính acid yếu) không thể tác dụng được với một acid mạnh vô cơ (như dung dịch HCl)."},
+            {q:"Phản ứng thế nguyên tử H của nhóm –OH trong alcohol xảy ra khi tác dụng với",options:["HCl.","H2O.","Na.","CO2."],correct:2, explain:"Kim loại kiềm mạnh (như Na, K) có khả năng đẩy nguyên tử H linh động trong liên kết phân cực O-H của alcohol ra để tạo muối và giải phóng khí H2."},
+            {q:"Ketone bị khử bởi NaBH4 hoặc LiAlH4, tạo thành",options:["ketone.","alcohol bậc hai.","alcohol bậc một.","alcohol bậc ba."],correct:1, explain:"Khi cộng H2 (khử) vào nhóm carbonyl (>C=O) nằm giữa mạch của ketone, ta sẽ thu được nhóm >CH-OH nằm giữa mạch, đây chính là cấu trúc alcohol bậc 2."},
+            {q:"Khi đun nóng CH3OH và C2H5OH (xt H2SO4 đặc, 140oC), số ether tối đa thu được là",options:["1.","4.","2.","3."],correct:3, explain:"Phản ứng tách nước liên phân tử ngẫu nhiên giữa 2 gốc tạo ra tổ hợp: CH3-O-CH3, C2H5-O-C2H5 (2 ether đối xứng) và CH3-O-C2H5 (1 ether bất đối xứng)."},
+            {q:"Khi cho ethanal phản ứng với Cu(OH)2/OH- đun nóng, hiện tượng là",options:["Có mùi chua của giấm.","Sinh ra CuO màu đen.","Cu(OH)2 bị tan ra tạo dung dịch xanh lam.","Tạo kết tủa đỏ gạch do sinh ra Cu2O."],correct:3, explain:"Nhiệt độ cao kích hoạt phản ứng oxi hóa khử: aldehyde khử ion Cu(II) màu xanh trong môi trường kiềm xuống ion Cu(I), tạo kết tủa Cu2O có màu đỏ gạch."},
+            {q:"Alcohol nào sau đây được điều chế bằng phương pháp lên men sinh hóa?",options:["glycerol.","ethanol.","propan-1-ol.","methanol."],correct:1, explain:"Từ thời cổ đại, loài người đã biết cách sản xuất ethanol thông qua quá trình ủ lên men các nguyên liệu chứa tinh bột (ngũ cốc) và đường nhờ enzyme của nấm men."}
+        ];
+
+        let gameQuestions = [];
+        let currentIndex = 0;
+        let score = 0;
+        let correctCount = 0;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            const homeQElement = document.getElementById('total-q-home');
+            if (homeQElement) { homeQElement.innerText = originalQuestions.length; }
+        });
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            if (type === 'correct') {
+                osc.type = 'triangle'; osc.frequency.setValueAtTime(600, now); osc.frequency.linearRampToValueAtTime(1000, now + 0.1);
+                gain.gain.setValueAtTime(0.1, now); gain.gain.linearRampToValueAtTime(0, now + 0.3); osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, now); osc.frequency.linearRampToValueAtTime(100, now + 0.2);
+                gain.gain.setValueAtTime(0.1, now); gain.gain.linearRampToValueAtTime(0, now + 0.3); osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'win') {
+                const notes = [523, 659, 784, 1046];
+                notes.forEach((f, i) => {
+                    const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+                    o.connect(g); g.connect(audioCtx.destination); o.type = 'square'; o.frequency.value = f;
+                    g.gain.setValueAtTime(0.1, now + i*0.1); g.gain.linearRampToValueAtTime(0, now + i*0.1 + 0.3);
+                    o.start(now + i*0.1); o.stop(now + i*0.1 + 0.3);
+                });
+            }
+        }
+
+        function checkLogin() {
+            try {
+                let name = document.getElementById('input-name').value.trim();
+                let cls = document.getElementById('input-class').value.trim();
+                let stt = document.getElementById('input-stt').value.trim();
+                if (!name) name = "Người chơi"; if (!stt) stt = "00"; if (!cls) cls = "11";
+                currentPlayer = { name, class: cls, stt };
+                startGame();
+            } catch (err) { alert("Đã có lỗi xảy ra. Vui lòng thử lại."); }
+        }
+
+        function openPasswordModal() { document.getElementById('password-modal').classList.remove('hidden'); document.getElementById('pwd-error').classList.add('hidden'); document.getElementById('teacher-pwd').value = ""; document.getElementById('teacher-pwd').focus(); }
+        function closePasswordModal() { document.getElementById('password-modal').classList.add('hidden'); }
+        function verifyTeacherPassword() {
+            const pwd = document.getElementById('teacher-pwd').value;
+            if (pwd === "123456") { closePasswordModal(); openTeacherDashboard(); } else { document.getElementById('pwd-error').classList.remove('hidden'); }
+        }
+
+        function openTeacherDashboard() { document.getElementById('login-screen').classList.add('hidden'); document.getElementById('teacher-screen').classList.remove('hidden'); if (window.listenToScores) window.listenToScores(renderScoreTable); }
+        function logoutTeacher() { document.getElementById('teacher-screen').classList.add('hidden'); document.getElementById('login-screen').classList.remove('hidden'); }
+
+        function renderScoreTable(scores) {
+            const list = document.getElementById('score-list'); list.innerHTML = "";
+            if (scores.length === 0) { list.innerHTML = '<div class="text-center text-slate-500 py-10">Chưa có dữ liệu.</div>'; return; }
+            scores.forEach((s) => {
+                const date = s.timestamp && typeof s.timestamp.toDate === 'function' ? s.timestamp.toDate().toLocaleString('vi-VN') : s.timestamp ? new Date(s.timestamp).toLocaleString('vi-VN') : 'Vừa xong';
+                const row = document.createElement('div');
+                row.className = "grid grid-cols-12 gap-2 bg-slate-800 p-3 items-center hover:bg-slate-750 border-b border-slate-700/50 text-[10px] md:text-sm";
+                row.innerHTML = `<div class="col-span-1 text-center font-bold text-yellow-300">${s.stt || '-'}</div><div class="col-span-4 font-semibold text-white truncate">${s.name}</div><div class="col-span-2 text-center text-cyan-300">${s.class}</div><div class="col-span-2 text-center font-black text-yellow-400 text-lg">${s.score}</div><div class="col-span-3 text-right text-slate-400 truncate">${date}</div>`;
+                list.appendChild(row);
+            });
+        }
+
+        function exportToCSV() {
+            if (!teacherScores || teacherScores.length === 0) {
+                const localData = JSON.parse(localStorage.getItem('chem_scores_11') || '[]');
+                if(localData.length > 0) teacherScores = localData; else { alert("Không có dữ liệu!"); return; }
+            }
+            let csv = "data:text/csv;charset=utf-8,STT,Ho Ten,Lop,Diem,Thoi Gian\n";
+            teacherScores.forEach((s) => {
+                const d = s.timestamp ? new Date(s.timestamp).toLocaleString('vi-VN').replace(/,/g,'') : 'Vua xong';
+                csv += `${s.stt || ''},${s.name.replace(/,/g,'')},${s.class},${s.score},${d}\n`;
+            });
+            const link = document.createElement("a"); link.href = encodeURI(csv); link.download = "Bang_Diem_Hoa_Hoc_11.csv"; link.click();
+        }
+
+        function startGame() {
+            try {
+                gameQuestions = shuffleArray([...originalQuestions]);
+                currentIndex = 0; score = 0; correctCount = 0;
+                document.getElementById('login-screen').classList.add('hidden'); document.getElementById('end-screen').classList.add('hidden');
+                document.getElementById('game-screen').classList.remove('hidden'); document.getElementById('game-screen').classList.add('flex');
+                const totalQElement = document.getElementById('total-q');
+                if (totalQElement) { totalQElement.innerText = gameQuestions.length; }
+                loadQuestion();
+            } catch (err) { alert("Lỗi khởi động game. Vui lòng tải lại trang."); }
+        }
+
+        function loadQuestion() {
+            try {
+                if (currentIndex >= gameQuestions.length) { endGame(); return; }
+                const qData = gameQuestions[currentIndex];
+                document.getElementById('current-q').innerText = currentIndex + 1;
+                const questionTextElement = document.getElementById('question-text');
+                if (questionTextElement) {
+                    questionTextElement.innerHTML = formatChem(qData.q);
+                    const qLen = qData.q.length;
+                    let textSizeClasses = "text-3xl md:text-5xl lg:text-6xl leading-tight";
+                    if (qLen > 250) { textSizeClasses = "text-lg md:text-2xl lg:text-3xl leading-relaxed"; } else if (qLen > 150) { textSizeClasses = "text-xl md:text-3xl lg:text-4xl leading-snug"; } else if (qLen > 60) { textSizeClasses = "text-2xl md:text-4xl lg:text-5xl leading-snug"; }
+                    questionTextElement.className = `${textSizeClasses} font-black text-center text-yellow-400 transition-all duration-300 w-full drop-shadow-lg`;
+                }
+                const infoElement = document.getElementById('player-info');
+                if(infoElement) infoElement.innerText = `${currentPlayer.name} (${currentPlayer.class})`;
+                document.getElementById('progress-bar').style.width = `${(currentIndex / gameQuestions.length) * 100}%`;
+                const container = document.getElementById('options-container'); container.innerHTML = '';
+                let currentOptions = qData.options.map((opt, originalIndex) => { return { text: opt, isCorrect: originalIndex === qData.correct }; });
+                currentOptions = shuffleArray(currentOptions);
+                currentOptions.forEach((optObj, idx) => {
+                    const btn = document.createElement('button');
+                    let optTextSize = "text-xl md:text-3xl lg:text-4xl";
+                    if(optObj.text.length > 70) optTextSize = "text-base md:text-xl lg:text-2xl leading-snug"; else if(optObj.text.length > 35) optTextSize = "text-lg md:text-2xl lg:text-3xl leading-snug";
+                    btn.className = `option-btn w-full h-full p-3 md:p-6 text-left rounded-2xl border-2 border-slate-600 bg-slate-800/50 hover:bg-slate-700 text-white font-bold ${optTextSize} flex items-center animate-fade-in overflow-y-auto custom-scroll`;
+                    btn.style.animationDelay = `${idx * 0.05}s`; btn.dataset.isCorrect = optObj.isCorrect;
+                    btn.innerHTML = `<span class="w-10 h-10 md:w-14 md:h-14 lg:w-16 lg:h-16 rounded-full bg-slate-600 flex items-center justify-center font-black mr-3 md:mr-5 shrink-0 text-white border-2 border-slate-500 drop-shadow-md text-lg md:text-2xl lg:text-3xl">${String.fromCharCode(65+idx)}</span><span class="flex-grow drop-shadow-sm">${formatChem(optObj.text)}</span>`;
+                    btn.onclick = () => handleAnswer(btn, optObj.isCorrect); container.appendChild(btn);
+                });
+            } catch (err) { console.error("Error loading question:", err); }
+        }
+
+        function handleAnswer(btn, isCorrect) {
+            const allBtns = document.querySelectorAll('.option-btn'); allBtns.forEach(b => b.disabled = true);
+            const qData = gameQuestions[currentIndex];
+            const ansText = formatChem(qData.options[qData.correct]);
+
+            // Trích xuất kiến thức chuyên sâu từ SGK Hóa 11 - Kết Nối Tri Thức
+            const getKNTT_DeepDive = (q, text) => {
+                let lowerText = (q + text).toLowerCase();
+                let extra = "";
+                if (lowerText.includes("ketone") || lowerText.includes("aldehyde") || lowerText.includes("carbonyl") || lowerText.includes("hcho") || lowerText.includes("tollens") || lowerText.includes("iodoform") || lowerText.includes("lialh4") || lowerText.includes("nabh4") || lowerText.includes("tráng bạc")) {
+                    extra = "<b><i class='fas fa-book mr-1'></i> SGK KNTT - Bài 23: Hợp chất carbonyl</b><br>• Hợp chất carbonyl chứa liên kết phân cực >C=O, dễ tham gia <b>phản ứng cộng khử</b> tạo alcohol.<br>• Aldehyde có tính khử mạnh, dễ bị oxi hóa bởi thuốc thử Tollens (tạo kết tủa Ag sáng gương) hoặc Cu(OH)<sub>2</sub>/OH<sup>-</sup> đun nóng (tạo Cu<sub>2</sub>O đỏ gạch).<br>• Phản ứng <b>iodoform</b> đặc trưng nhận biết nhóm methyl ketone (CH<sub>3</sub>-CO-).";
+                } else if(lowerText.includes("carboxylic acid") || lowerText.includes("ch3cooh") || lowerText.includes("giấm") || lowerText.includes("ester") || lowerText.includes("hcooh") || lowerText.includes("caco3")) {
+                    extra = "<b><i class='fas fa-book mr-1'></i> SGK KNTT - Bài 24: Carboxylic acid</b><br>• Nhóm carboxyl (-COOH) phân cực mạnh, tạo liên kết hydrogen kép (<b>dimer</b>) nên nhiệt độ sôi vượt trội.<br>• Có tính acid yếu, làm đỏ quỳ tím, tác dụng với kim loại trước H, base, oxide base và muối carbonate.<br>• Phản ứng ester hóa với alcohol mang tính <b>thuận nghịch</b>, luôn cần H<sub>2</sub>SO<sub>4</sub> đặc xúc tác và hút nước.";
+                } else if(lowerText.includes("phenol") || lowerText.includes("c6h5oh") || lowerText.includes("bromine") || lowerText.includes("picric")) {
+                    extra = "<b><i class='fas fa-book mr-1'></i> SGK KNTT - Bài 22: Phenol</b><br>• Hiệu ứng liên hợp: Vòng benzene hút electron làm liên kết O-H phân cực mạnh, thể hiện <b>tính acid yếu</b> (tác dụng với NaOH).<br>• Ngược lại, nhóm -OH đẩy electron (+M) làm vòng benzene giàu mật độ electron ở vị trí <i>ortho, para</i>, dễ tham gia phản ứng thế (tạo kết tủa trắng với nước Br<sub>2</sub> ở đk thường).";
+                } else if(lowerText.includes("alcohol") || lowerText.includes("ethanol") || lowerText.includes("glycerol") || lowerText.includes("cu(oh)2") || lowerText.includes("140") || lowerText.includes("180") || lowerText.includes("cồn") || lowerText.includes("bậc")) {
+                    extra = "<b><i class='fas fa-book mr-1'></i> SGK KNTT - Bài 21: Alcohol</b><br>• Alcohol chứa nhóm -OH gắn vào C no, có <b>liên kết hydrogen liên phân tử</b> nên sôi cao và tan tốt trong nước.<br>• Phản ứng tách nước tạo Alkene (xt H<sub>2</sub>SO<sub>4</sub> đặc, 170°C) tuân theo Zaitsev, hoặc tạo Ether ở 140°C.<br>• Polyalcohol có nhóm -OH kề nhau hòa tan kết tủa Cu(OH)<sub>2</sub> tạo phức màu xanh lam đậm.";
+                } else if(lowerText.includes("halogen") || lowerText.includes("zaitsev") || lowerText.includes("chloro") || lowerText.includes("bromo") || lowerText.includes("cfc") || lowerText.includes("freon")) {
+                    extra = "<b><i class='fas fa-book mr-1'></i> SGK KNTT - Bài 20: Dẫn xuất halogen</b><br>• Liên kết C-X phân cực về phía halogen, dễ đứt gãy trong phản ứng thế tạo alcohol hoặc phản ứng tách HX tạo alkene.<br>• Phản ứng tách HX tuân theo <b>Quy tắc Zaitsev</b>: Nguyên tử Halogen ưu tiên tách cùng nguyên tử H ở nguyên tử C kề bên bậc cao hơn (ít H hơn) để tạo sản phẩm chính.";
+                } else {
+                    extra = "<b><i class='fas fa-book mr-1'></i> SGK KNTT - Hóa Học 11</b><br>• Cấu trúc phân tử quyết định tính chất hóa học. Các liên kết phân cực và nhóm chức (như -OH, -CHO, -COOH, halogen) là trung tâm phản ứng hữu cơ đặc trưng.";
+                }
+                return extra;
+            };
+
+            const knttInfo = getKNTT_DeepDive(qData.q, qData.explain);
+
+            if (isCorrect) {
+                btn.classList.add('correct'); playSound('correct'); score += 10; correctCount++; document.getElementById('score').innerText = score;
+                setTimeout(() => {
+                    document.getElementById('assistant-text').innerHTML = `<span class="text-emerald-400 font-bold mr-2">Chính xác!</span> Đáp án đúng là: <b class="text-yellow-300 ml-1">${ansText}</b><br><br><span class="text-emerald-300"><i class="fas fa-lightbulb mr-1"></i> <b>Phân tích:</b></span><br><span class="text-slate-200 mt-1 block leading-relaxed mb-3">${qData.explain}</span><div class="bg-indigo-900/50 p-3 md:p-4 rounded-xl border border-indigo-400/40 text-indigo-100 text-sm leading-relaxed shadow-inner">${knttInfo}</div>`;
+                    const assistantPanel = document.getElementById('inline-assistant');
+                    assistantPanel.classList.remove('border-indigo-500/50', 'border-red-500/50'); assistantPanel.classList.add('border-emerald-500/50'); assistantPanel.classList.remove('hidden');
+                }, 500);
+            } else {
+                btn.classList.add('wrong');
+                const correctBtn = Array.from(allBtns).find(b => b.dataset.isCorrect === "true");
+                if (correctBtn) { correctBtn.classList.add('correct'); correctBtn.classList.add('animate-pulse'); }
+                playSound('wrong');
+                setTimeout(() => {
+                    document.getElementById('assistant-text').innerHTML = `<span class="text-red-400 font-bold mr-2">Sai rồi!</span> Đáp án đúng là: <b class="text-yellow-300 ml-1">${ansText}</b><br><br><span class="text-emerald-300"><i class="fas fa-lightbulb mr-1"></i> <b>Phân tích:</b></span><br><span class="text-slate-200 mt-1 block leading-relaxed mb-3">${qData.explain}</span><div class="bg-indigo-900/50 p-3 md:p-4 rounded-xl border border-indigo-400/40 text-indigo-100 text-sm leading-relaxed shadow-inner">${knttInfo}</div>`;
+                    const assistantPanel = document.getElementById('inline-assistant');
+                    assistantPanel.classList.remove('border-indigo-500/50', 'border-emerald-500/50'); assistantPanel.classList.add('border-red-500/50'); assistantPanel.classList.remove('hidden');
+                }, 800); 
+            }
+        }
+
+        function continueGame() {
+            const assistantPanel = document.getElementById('inline-assistant'); assistantPanel.classList.add('hidden');
+            assistantPanel.classList.remove('border-emerald-500/50', 'border-red-500/50'); assistantPanel.classList.add('border-indigo-500/50');
+            currentIndex++; loadQuestion();
+        }
+
+        function endGame() {
+            document.getElementById('game-screen').classList.add('hidden'); document.getElementById('game-screen').classList.remove('flex');
+            document.getElementById('end-screen').classList.remove('hidden'); document.getElementById('end-screen').classList.add('flex');
+            document.getElementById('final-name').innerText = currentPlayer.name; document.getElementById('final-class').innerText = currentPlayer.class;
+            document.getElementById('final-stt').innerText = currentPlayer.stt; document.getElementById('final-score').innerText = score;
+            playSound('win');
+            const statusEl = document.getElementById('save-status');
+            if(window.saveScore) {
+                window.saveScore(currentPlayer.stt, currentPlayer.name, currentPlayer.class, score, correctCount).then(res => {
+                    if (res.success) {
+                         const modeText = res.mode === 'online' ? '(Online)' : '(Offline)';
+                         statusEl.innerHTML = `<i class="fas fa-check-circle mr-2 text-emerald-400"></i><span class="text-emerald-400">Đã lưu kết quả! ${modeText}</span>`;
+                    } else { statusEl.innerHTML = `<i class="fas fa-exclamation-triangle mr-2 text-red-400"></i><span class="text-red-400">Lỗi lưu.</span>`; }
+                });
+            } else { statusEl.innerText = "Chế độ Offline"; }
+            const end = Date.now() + 3000;
+            (function frame() {
+                confetti({ particleCount: 5, angle: 60, spread: 55, origin: { x: 0 }, colors: ['#4ade80', '#facc15'] });
+                confetti({ particleCount: 5, angle: 120, spread: 55, origin: { x: 1 }, colors: ['#4ade80', '#facc15'] });
+                if (Date.now() < end) requestAnimationFrame(frame);
+            }());
+        }
+    </script>
+</body>
+</html>
